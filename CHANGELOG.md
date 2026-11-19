@@ -5,6 +5,137 @@ Newest entries at the top. Dates are YYYY-MM-DD.
 
 ---
 
+## 2026-11-18 - New script `CALIBRATE_Stiffness.m`: Young's modulus from a measured resonance
+
+### Why
+The beam formula in `MaterialProperties.m` gives an E that includes errors specific to the tested arm geometry
+(shear and joint flexibility; see the entry below). Using that E for new designs would carry those errors into
+every design. The FE model of the tested specimen accounts for those effects, so the fitted E holds only the
+material and can be used for designs that are not yet built.
+
+**This is not the design model.** Run it once per material / print setting, on the specimen that was printed and tested.
+Its output is a material struct that `SIM_*.m` (and through the saved parameters, `CASE_*.m`) use for new designs.
+
+### What it does
+1. Builds the FE model of the **tested specimen**: the same CAD, electronics mass and clamped faces as in the test, no design domain.
+2. Runs a base-excitation sweep around the measured frequency with a trial E, and takes the natural frequency of the
+   mode that dominates base motion along the tested direction (`MeasDir`, the mode closest to the transmissibility peak).
+3. `E_new = E_trial x (f_measured / f_FE)^2`. This is exact for one material, because frequency scales with sqrt(E).
+4. `Verify = true`: reruns with `E_new`, prints the check frequency and plots the FE transmissibility over the measured
+   points (`MeasFile`).
+5. `SaveResult = true`: saves `results/material_<Name>.mat` with
+   - `Material` (Name, E, nu, rho, `LossFactor = 2 Zeta`), and
+   - `Cal` (date, specimen, mass, whether the mass is confirmed, direction, f_measured, Zeta, trial E and f_FE, mesh).
+   It also prints the line to paste into step 1 of a SIM script.
+
+It warns while `MassConfirmed = false`. The electronics mass is still unconfirmed: 1.85 g gives about 26 MPa, 3 g about 33 MPa.
+
+### Inputs (top of the script)
+| Input | Value now | From |
+|---|---|---|
+| `f_measured` | 59.1 Hz | undamped natural frequency of the fit, sqrt(k/m)/(2 pi) |
+| `Zeta` | 0.17 | c / (2 sqrt(k m)); stored as `LossFactor` 0.34 |
+| `MeasDir` | 2 (y, through the 5 mm thickness) | test direction: **to confirm** (IMU x = through the thickness?) |
+| `Spec.File`, `Spec.FixedFaces` | `cad/centDesign1.825arm.STEP`, `[2 6 12 8]` (arm end faces) | the tested specimen and how it was clamped |
+| `ExtraMass`, `MassConfirmed` | 1.85 g, `false` | **weigh the electronics** |
+| `Mat.E` (trial), `nu`, `rho` | 21.4 MPa, 0.45, 1201 kg/m^3 | the trial E does not affect the result |
+| `MeshOrder`, `MeshHmax` | quadratic (TET10), 0.8 mm | match the design runs, or check the final design with TET10 |
+
+### Tested
+Run from a temporary copy with `SaveResult = false` (nothing was written to `results/`):
+- f_FE = 53.49 Hz with E_trial = 21.4 MPa, which gives **E = 26.13 MPa** (1.85 g electronics). Modal coverage 3.0x.
+- Check run with E = 26.13 MPa: f_FE = 59.10 Hz, equal to the measured 59.10 Hz.
+- The mass warning shows; the calibration figure is drawn.
+
+### Files
+| File | Change |
+|---|---|
+| `CALIBRATE_Stiffness.m` | **new** |
+
+No other file was changed. The scripts that will use the result (`SIM_HarmonicMotion.m` step 1 and `CASE_GA_Isolator.m`, which sets
+`Zeta = 0.05` itself) still use the old values. They will be updated only after the mass is confirmed and the change is approved.
+
+### Update (same day): electronics mass set to 3 g
+In `CALIBRATE_Stiffness.m`: `ExtraMass = 3.0e-3`, `MassConfirmed = true` (the mass warning no longer shows).
+Rerun from a temporary copy with `SaveResult = false`:
+- f_FE = 47.43 Hz with E_trial = 21.4 MPa, which gives **E = 33.23 MPa**.
+- Check run with E = 33.23 MPa: f_FE = 59.10 Hz (measured 59.10 Hz).
+
+```matlab
+TPU = struct('Name', 'TPU', 'E', 3.323e+07, 'nu', 0.45, 'rho', 1201, 'LossFactor', 0.340);
+```
+
+Not done yet: run the script itself to write `results/material_TPU.mat`. `SIM_HarmonicMotion.m` still has
+`P.BC.ExtraMass = 1.85e-3` and the old E; it will be changed only with approval.
+
+---
+
+## 2026-11-18 - TPU stiffness (E) and damping (Zeta) from the transmissibility test (no code changed)
+
+### Why
+The scripts used assumed values (E = 46.8 MPa, Zeta = 0.05 in `CASE_GA_Isolator.m`, 0.1465 in `SIM_HarmonicMotion.m`).
+The test data `Data/xFRF_amp_freq.csv` (fit in `Git Clone/SD1/Matlab_Code/MaterialProperties.m`) gives measured values.
+
+### Damping: Zeta = 0.17
+Single-mass fit of the measured transmissibility: k = 723.7 N/m, c = 0.660 N s/m, m = 5.24 g.
+
+    Zeta = c / (2 sqrt(k m)) = 0.17      undamped natural frequency f_n = 59.1 Hz
+
+The fitted model gives a peak T of 3.12, the same as the largest measured value (3.12 at 56 Hz).
+Zeta and f_n do not depend on the mass used in the fit: a different m changes k and c in proportion.
+- Measured at one resonance on one arm design. Higher modes (200 - 500 Hz) may be damped differently.
+- It includes the fixture, the electronics and the air.
+- With Zeta = 0.05 the model predicts peaks about 3x higher than the part really has.
+- The same damping as a material loss factor: `'LossFactor', 0.34` (eta = 2 Zeta) in the material struct.
+
+### Stiffness: E = 26 MPa (1.85 g electronics) or 33 MPa (3 g): sensor mass NOT yet confirmed
+`MaterialProperties.m` gives E = 21.4 MPa from the beam formula `E = (k/4) L^3 / (12 Iz)`.
+- The formula is right for its assumption: four arms, each fixed at the frame and guided at the pad (12 EI/L^3).
+  It bends through the 5 mm thickness (y in the CAD, the direction the simulation loads). The 13/35 mass factor
+  matches that arm shape.
+- The arm direction checks out: bending across the 1.825 mm width instead would need E of about 170 MPa,
+  which is implausible for TPU. To do: confirm that the IMU x axis (`TrX`) points through the part's thickness.
+- The value is too low for the finite-element model. The arms are short and deep (L/h = 29.5/5, about 6), so beam
+  theory leaves out shear (about 10 %) and the flexing where the arms join the pad and the frame. The FE model includes both.
+
+FE check: `centDesign1.825arm.STEP`, TET10, Hmax 0.8 mm, E = 21.4 MPa, Zeta = 0.17, the four arm end faces
+(2 6 12 8) clamped, extra mass on the center pad:
+
+| Electronics mass | FE resonance (through thickness) | E the FE needs to reach 59.1 Hz |
+|---|---|---|
+| 3 g (as in `MaterialProperties.m`) | 47.4 Hz | 21.4 x (59.1/47.4)^2 = **33 MPa** |
+| 1.85 g (as in `SIM_HarmonicMotion.m`) | 53.5 Hz | 21.4 x (59.1/53.5)^2 = **26 MPa** |
+
+Frequency scales with sqrt(E), so these values are exact for the FE model. TET4 gave 49.7 Hz instead of 47.4 Hz
+(3 g), about 5 % stiffer.
+
+### Inputs in `MaterialProperties.m` that differ from the CAD
+| Variable | Script | CAD | Effect on E |
+|---|---|---|---|
+| `m_electronics` | 3 g | the sim uses 1.85 g | about 25 %: **weigh the sensor and board** |
+| `spring_volume` (per arm) | 180 mm^3 | 269 mm^3 (29.5 x 1.825 x 5) | about +3 % |
+| `length` | 30 mm | 29.5 mm (pad edge to arm end) | about -5 % |
+| `body_vol` | 1600 mm^3 | 1680 mm^3 | about +1 % |
+
+The FE clamps only the arm end faces. If the test fixture grips part of each arm, the free length is shorter and
+the matching E is lower: measure the free length on the rig.
+
+### What to use (after the mass is confirmed)
+```matlab
+TPU = struct('Name', 'TPU', 'E', 26e6, 'nu', 0.45, 'rho', 1201);   % 33e6 if the electronics weigh 3 g
+P.Analysis.Zeta = 0.17;
+```
+Calibration rule for later tests: `E_new = E_old x (f_measured / f_FE)^2`, with f_FE from the same geometry,
+mass and clamping as the test.
+
+### Still to do
+- Weigh the electronics and choose 26 or 33 MPa (or rerun the FE check with the real mass).
+- Confirm the test direction (IMU x = through the thickness).
+- Measure the free arm length in the fixture.
+- Update the materials and `Zeta` in `SIM_HarmonicMotion.m` and `CASE_GA_Isolator.m`, and the extra mass in both.
+
+---
+
 ## 2026-11-17 - Printability clean-up follows the load path through solid parts (several design parts)
 
 ### Why

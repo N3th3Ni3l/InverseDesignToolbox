@@ -42,7 +42,7 @@ P.Geometry.Rotate = [90 1 0 0];                              % file units -> met
 
 % Materials: a library name ('Aluminum-6061', 'Structural-Steel', 'PLA', ... see core/get_material_properties.m)
 % or your own struct(Name, E [Pa], nu, rho [kg/m^3]).
-TPU       = struct('Name', 'TPU',       'E', 46.8e6, 'nu', 0.45, 'rho', 1201);
+TPU       = struct('Name', 'TPU',       'E', 33.23e6, 'nu', 0.45, 'rho', 1201);
 TPU_heavy = struct('Name', 'TPU-Heavy', 'E', 0.05e9, 'nu', 0.45, 'rho', 2000);
 P.Geometry.Materials = {TPU, TPU, TPU, TPU, TPU};        % one per file, same order
 
@@ -86,7 +86,7 @@ P.BC.LoadDirection = [0 0 1];                   % force direction (z = vertical)
 P.BC.LoadAmplitude = 1;                       % force amplitude [N]
 P.BC.OutPoints     = [0 0 5e-3; ...             % response points [m], one per row (output 1, 2, ...)
                       0 5.76e-3 4e-3];
-P.BC.ExtraMass     = (1.85*10^-3);                     % lumped extra mass, e.g. a sensor [kg] (0 = none)
+P.BC.ExtraMass     = (3*10^-3);                     % lumped extra mass, e.g. a sensor [kg] (0 = none)
 P.BC.ExtraMassBox  = [-10.5e-3 10.5e-3 -8e-3 8e-3 0 5e-3];   % where it sits [xmin xmax ymin ymax zmin zmax], rotated frame (z up)
 
 idt_validate_params(P, geom);       % plain-language check of everything entered so far (stops with a list of problems)
@@ -113,7 +113,7 @@ P.Analysis.Type             = 'ModalHarmonic';
 P.Analysis.FreqStart        = 2;    % sweep start [Hz]
 P.Analysis.FreqEnd          = 500;  % sweep end   [Hz]
 P.Analysis.FreqStep         = 3;    % sweep step  [Hz] (larger = faster, coarser curves)
-P.Analysis.Zeta             = 0.1465; % modal damping ratio (0.05 = 5 %)
+P.Analysis.Zeta             = 0.17; % modal damping ratio (0.05 = 5 %)
 P.Analysis.NModes           = 28;    % eigenmodes kept (want highest mode > 1.5 x FreqEnd, see "modal coverage")
 P.Analysis.Transmissibility = true; % also compute base-excitation transmissibility
 
