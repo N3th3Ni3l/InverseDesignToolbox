@@ -20,7 +20,7 @@ clear; clc; close all;
 addpath(genpath(fileparts(mfilename('fullpath'))));
 
 %% 1. LOAD THE PROBLEM AND BUILD THE MODEL  (check: parts, supports, mesh as in SIM_HarmonicMotion)
-ProblemName = 'VibrationIsolator';             % results/<ProblemName>.mat, saved by SIM_HarmonicMotion.m
+ProblemName = 'shapeDesign';             % results/<ProblemName>.mat, saved by SIM_HarmonicMotion.m
 P = idt_load_params(ProblemName);
 
 P.Design.Type = 'none';                        % no bricks: the design is the cutter list. P.Design.Part = the part that is cut.
@@ -49,12 +49,47 @@ C.Margin     = [];                           % cutters closer than this to suppo
 % idt_cutter('hole', x, y, radius)                    round hole
 % idt_cutter('rect', x, y, width, height, angleDeg)   rectangle, rotated counter-clockwise about its center
 % All numbers in meters; (0, 0) is the center of the part. The cutters go through the full thickness.
+
+%{
 cut = [ idt_cutter('hole', -14e-3,   0,     3.5e-3), ...
         idt_cutter('hole',  14e-3,   0,     3.5e-3), ...
         idt_cutter('rect',   0,      14e-3, 16e-3, 5e-3, 0), ...
         idt_cutter('rect',   0,     -14e-3, 12e-3, 4e-3, 20) ];
 % cut = idt_cutter([]);                        % no cutters at all: the part as it is
+%}
 
+
+% --- box outline of holes along the middle of the design frame -----------------------------------------------
+% The frame is read from the design part: outer edge = its bounding box, inner edge = the opening around the centre.
+dp  = model.Geom.Parts(P.Design.Part);
+bb  = dp.BBox;  cx = mean(bb(1:2));  cy = mean(bb(3:4));                % centre of the design part [m]
+nd  = dp.Nodes;  tol = 1e-3;
+axOut = (bb(2) - bb(1)) / 2;   byOut = (bb(4) - bb(3)) / 2;             % outer half-sizes [m]
+axIn  = min(abs(nd(abs(nd(:,2) - cy) < tol, 1) - cx));                  % inner half-size in x: nearest material on the x axis
+byIn  = min(abs(nd(abs(nd(:,1) - cx) < tol, 2) - cy));                  % inner half-size in y: nearest material on the y axis
+ax = (axOut + axIn) / 2;   by = (byOut + byIn) / 2;                     % the box outline: middle of the frame band
+
+r     = 5e-3;            % hole radius [m] (about Hmax or larger, so the mesh sees the hole)
+pitch = 16e-3;            % wanted spacing of the holes along the outline [m] (the sides are divided evenly)
+
+nx = max(1, round(2 * ax / pitch));   ny = max(1, round(2 * by / pitch)); % gaps per side
+xs = linspace(-ax, ax, nx + 1);       ys = linspace(-by, by, ny + 1);
+cut = idt_cutter([]);
+for x = xs                                                              % top and bottom sides, corners included
+    cut(end + 1) = idt_cutter('hole', cx + x, cy + by, r); %#ok<SAGROW>
+    cut(end + 1) = idt_cutter('hole', cx + x, cy - by, r); %#ok<SAGROW>
+    cut(end + 1) = idt_cutter('hole', cx + (4e-3+x), cy + (by+ 8e-3), r)
+    cut(end + 1) = idt_cutter('hole', cx - (4e-3-x), cy - (by + 8e-3), r )
+end
+for y = ys(2:end-1)                                                     % left and right sides, without the corners again
+    cut(end + 1) = idt_cutter('hole', cx - ax, cy + y, r); %#ok<SAGROW>
+    cut(end + 1) = idt_cutter('hole', cx + ax, cy + y, r); %#ok<SAGROW>
+    cut(end + 1) = idt_cutter('hole', cx - (ax+8e-3), cy + (y + 2e-3), r )
+    cut(end +1) = idt_cutter('hole', cx + (ax+8e-3), cy + (y + 2e-3), r)
+end
+fprintf('Box outline %.1f x %.1f mm, %d holes of r = %.1f mm\n', 2e3 * ax, 2e3 * by, numel(cut), r * 1e3);
+fprintf('  wall between holes: %.1f mm (x sides) / %.1f mm (y sides)\n', (2*ax/nx - 2*r) * 1e3, (2*by/ny - 2*r) * 1e3);
+fprintf('  wall to the frame edges: %.1f mm (x band) / %.1f mm (y band)\n', ((axOut - axIn)/2 - r) * 1e3, ((byOut - byIn)/2 - r) * 1e3);
 [cut, dropped] = idt_cutters_filter(S, cut);   % drops cutters that touch supports, load or outputs
 if any(dropped), fprintf('Dropped %d cutter(s) that touch a support, the load or an output point.\n', nnz(dropped)); end
 idt_plot_cutters(smodel, S, cut);              % top view + 3-D: exact cutters on the mesh the analysis uses
