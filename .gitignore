@@ -1,6 +1,7 @@
 # optimizer outputs are large and regenerated; the small parameter files of the examples are kept
 results/*.mat
 results/*.stl
+results/*.png
 !results/CantileverBeam.mat
 !results/VibrationIsolator.mat
 !results/AIdesigner_trial_notes.txt
