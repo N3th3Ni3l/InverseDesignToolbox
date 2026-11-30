@@ -5,6 +5,65 @@ Newest entries at the top. Dates are YYYY-MM-DD.
 
 ---
 
+## 2026-11-30 - New sizing optimization: arm widths and lengths (`CASE_Sizing_Isolator.m`)
+
+### Why
+The brick optimizers decide where material goes but cannot make an arm longer or set its width exactly, and the shape cutters
+only remove material. For the two-stage isolator `cad/design2(100mm).STEP` the question is simpler: which widths and lengths
+of the 4 arms isolate best? That is a sizing problem with 4 numbers.
+
+### What was added (new files only; no existing file changed)
+- `functions/sizing/idt_isolator_geometry.m`: builds holder + 4 arms + inner frame + outer frame from `w1, L1` (inner arms)
+  and `w2, L2` (outer arms). Holder and outer frame are fixed; the inner frame becomes a rectangular ring whose size follows
+  from L1 and L2, so both lengths are free in the same 120 mm footprint. Built from flat outlines (polyshape) extruded to
+  5 mm / 10 mm. Refuses designs whose inner frame comes closer than 2 mm to the holder or the outer frame.
+- `functions/sizing/idt_sizing_evaluate.m`: dimensions -> geometry -> mesh -> analysis -> `log10(peak T)` with the same cost as
+  `CASE_GA_Isolator.m` (`idt_isolation_cost`). Supports = the 4 bolt holes, found **by position** (`core/define_bc` `FixedFcn`),
+  because face numbers change with every geometry. A failed design gets a penalty cost instead of stopping the run.
+- `CASE_Sizing_Isolator.m`: TPU E = 33.23 MPa, zeta 0.17, 3 g on the holder, band 80-500 Hz, all three directions;
+  baseline check (generated part vs the CAD part), `surrogateopt` with 120 analyses starting from today's dimensions,
+  report, figures saved as PNG (for batch runs on the remote machine), optional TET10 check, STL, results file.
+- `docs/13_sizing.md`.
+
+Design decisions (agreed 2026-11-30): outer frame and holder fixed, inner frame may change, goal = transmissibility,
+clamped at the 4 bolt holes (as mounted in the test), 2 inner + 2 outer arms for now.
+
+### Baseline check (run 2026-11-30, TET4, Hmax 1.5 mm, this machine)
+The outer frame of `design2(100mm).STEP` is a **5 mm plate with 15 x 15 mm bolt bosses (10 mm total) in the corners**, not
+10 mm all round; the first generator version had that wrong (mass +57 %). After the fix:
+
+| | CAD part | generated | difference |
+|---|---|---|---|
+| mass (incl. 3 g) | 56.79 g | 56.78 g | -0.01 % |
+| f1 ... f6 [Hz] | 28.7 40.5 78.7 82.9 85.0 97.1 | 28.7 40.5 78.5 83.2 85.0 97.1 | within 0.3 % |
+| peak T, 80-500 Hz | 4.06 | 4.07 | |
+
+### What the analysis of today's design shows
+- Mode 1 (28.7 Hz) is the vertical bounce of the holder. **Vertical isolation already works**: worst vertical T in the band 0.72.
+- **Lateral isolation does not**: holder sliding modes at 83 and 97 Hz give T = 3.2 (y) and 4.07 (x). The arms are 5 mm thick
+  but 5-10 mm wide, so they are stiffer sideways than vertically.
+- From 103 Hz the **outer frame itself** vibrates (90-99 % of the motion; a 5 mm TPU plate held at 4 bolts). The holder moves
+  little in those modes, but the frame is not designable.
+- The soft frame has many modes: 24 modes reached only 285 Hz (coverage 0.57). `NModes` raised to 60 in the case.
+
+### Smoke test
+The whole case ran with 6 analyses (serial, 14 s each): report, figures (PNG), STL (watertight, 1 piece) and results file
+work. Even these 6 random designs lowered the peak T from 4.07 to 3.12. Test files were deleted afterwards.
+
+### Number of parallel workers and resuming (added the same day)
+A run with MATLAB's default pool (one worker per core: 8 here) used over 90 % of this machine's 27.7 GB: every worker holds its
+own model, about 2.2 GB each, plus about 2.5 GB for the main session. Step 5 of the case now has:
+- `NumWorkers` (default 3): the pool is started with exactly this size (an existing pool of another size is closed first).
+  Rule of thumb `floor((RAM_GB - 5) / 2.2)`: 3 for a 16 GB machine, 0 = serial.
+- `CheckpointFile`: `results/Sizing_<RunName>_checkpoint.mat` is updated after every analysis. After a crash, Ctrl+C or a
+  lost connection, set `Resume = true` and run again to continue where it stopped.
+- `MaxFunctionEvaluations` is 90 (changed by the user).
+
+### Status
+Ready for the full run on the remote machine. Untested: the pool-size and resume code (not run yet).
+
+---
+
 ## 2026-11-18 - New script `CALIBRATE_Stiffness.m`: Young's modulus from a measured resonance
 
 ### Why

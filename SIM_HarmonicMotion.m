@@ -31,12 +31,8 @@ P = struct();                           % all parameters are collected in P, ste
 %% 1. IMPORT AND VIEW THE GEOMETRY  (check: is everything imported correctly? note the face numbers)
 % STEP / IGES / STL files; relative paths start in the toolbox folder (cad/...). Any number of parts.
 % Where parts overlap, the FIRST part owns the overlap. Face numbers depend on this order.
-P.Geometry.Files = {'cad\design3\holder.STEP',...
-                    'cad\design3\innerDesign.STEP',...
-                    'cad\design3\innnerFixedFrame.STEP',...
-                    'cad\design3\outerDesign.STEP',...
-                    'cad\design3\fixedFrame.STEP'}; % part 1: central holder (carries the sensor)   % part 2: design frame (the part that can be redesigned) };        % part 3: outer fixed frame
-P.Geometry.Names = {'Holder', 'Inner Design','Fixed Frame', 'Outer Design', 'Fixed Frame'};
+P.Geometry.Files = {'cad\design3(100mm).step'}; % part 1: central holder (carries the sensor)   % part 2: design frame (the part that can be redesigned) };        % part 3: outer fixed frame
+P.Geometry.Names = {'Frame'};
 P.Geometry.Scale = 1;   
 P.Geometry.Rotate = [90 1 0 0];                              % file units -> meters (STEP is already meters; STL in mm: 1e-3)
 
@@ -44,7 +40,7 @@ P.Geometry.Rotate = [90 1 0 0];                              % file units -> met
 % or your own struct(Name, E [Pa], nu, rho [kg/m^3]).
 TPU       = struct('Name', 'TPU',       'E', 33.23e6, 'nu', 0.45, 'rho', 1201);
 TPU_heavy = struct('Name', 'TPU-Heavy', 'E', 0.05e9, 'nu', 0.45, 'rho', 2000);
-P.Geometry.Materials = {TPU, TPU, TPU, TPU, TPU};        % one per file, same order
+P.Geometry.Materials = {TPU};        % one per file, same order
 
 geom = idt_import_geometry(P);
 plot_geometry(geom);            % figure 1: each imported part (check size and shape) | figure 2: the fused assembly WITH FACE NUMBERS
@@ -53,8 +49,8 @@ faces = list_faces(geom);       % table: face ID, centroid, size (helps to ident
 
 %% 2. BRICK THE DESIGN DOMAIN  (check: do the bricks cover the part you want to redesign?)
 % The part an optimizer may change is cut into a grid of switchable bricks (1 = present, 0 = removed).
-P.Design.Type         = 'bricks';   % 'bricks' | 'none' (no design domain: analyse the geometry as imported)
-P.Design.Part         = [2 4];          % which part is the design domain (index in Files above)
+P.Design.Type         = 'none';   % 'bricks' | 'none' (no design domain: analyse the geometry as imported)
+P.Design.Part         = [1];          % which part is the design domain (index in Files above)
 P.Design.MinPrintSize = 1.0e-3;     % smallest printable feature [m]
 P.Design.Density      = 30;         % 0 = coarse bricks ... 100 = finest (edge = MinPrintSize)
 P.Design.Layers       = [0 0 1];    % hard layer count [nx ny nz]; 0 = automatic. [0 0 3] = exactly 3 layers in z
@@ -114,7 +110,7 @@ P.Analysis.FreqStart        = 2;    % sweep start [Hz]
 P.Analysis.FreqEnd          = 500;  % sweep end   [Hz]
 P.Analysis.FreqStep         = 3;    % sweep step  [Hz] (larger = faster, coarser curves)
 P.Analysis.Zeta             = 0.17; % modal damping ratio (0.05 = 5 %)
-P.Analysis.NModes           = 28;    % eigenmodes kept (want highest mode > 1.5 x FreqEnd, see "modal coverage")
+P.Analysis.NModes           = 48;    % eigenmodes kept (want highest mode > 1.5 x FreqEnd, see "modal coverage")
 P.Analysis.Transmissibility = true; % also compute base-excitation transmissibility
 
 model = idt_assemble_model(P, geom, bricks, bc, mesh);
