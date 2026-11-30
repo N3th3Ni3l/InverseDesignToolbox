@@ -24,17 +24,17 @@
 clear; clc; close all;
 addpath(genpath(fileparts(mfilename('fullpath'))));
 
-ProblemName = 'Design3';      % the parameters are saved as results/<ProblemName>.mat (step 9)
+ProblemName = 'Design4';      % the parameters are saved as results/<ProblemName>.mat (step 9)
 P = struct();                           % all parameters are collected in P, step by step
 
 
 %% 1. IMPORT AND VIEW THE GEOMETRY  (check: is everything imported correctly? note the face numbers)
 % STEP / IGES / STL files; relative paths start in the toolbox folder (cad/...). Any number of parts.
 % Where parts overlap, the FIRST part owns the overlap. Face numbers depend on this order.
-P.Geometry.Files = {'cad\design3(100mm).step'}; % part 1: central holder (carries the sensor)   % part 2: design frame (the part that can be redesigned) };        % part 3: outer fixed frame
+P.Geometry.Files = {'results\sizing_design2.stl'}; % part 1: central holder (carries the sensor)   % part 2: design frame (the part that can be redesigned) };        % part 3: outer fixed frame
 P.Geometry.Names = {'Frame'};
-P.Geometry.Scale = 1;   
-P.Geometry.Rotate = [90 1 0 0];                              % file units -> meters (STEP is already meters; STL in mm: 1e-3)
+P.Geometry.Scale = 1e-3;   
+P.Geometry.Rotate = [0 1 0 0];                              % file units -> meters (STEP is already meters; STL in mm: 1e-3)
 
 % Materials: a library name ('Aluminum-6061', 'Structural-Steel', 'PLA', ... see core/get_material_properties.m)
 % or your own struct(Name, E [Pa], nu, rho [kg/m^3]).
@@ -76,7 +76,7 @@ if strcmpi(P.Design.Type, 'bricks'), idt_plot_brick_selection(geom, bricks, M); 
 
 %% 4. BOUNDARY CONDITIONS AND LOAD  (check: supports red, load arrow magenta, outputs green)
 % Read the face numbers from the figure of step 1 (or the table `faces`) and enter them here.
-P.BC.FixedFaces    = [1 2 3 4];                 % clamped faces (u = v = w = 0), here the 4 bolt holes
+P.BC.FixedFaces    = [9 13 20 17];                 % clamped faces (u = v = w = 0), here the 4 bolt holes
 P.BC.LoadPoint    = [0 0 5e-3];                % [x y z] where the harmonic force acts [m]
 P.BC.LoadDirection = [0 0 1];                   % force direction (z = vertical)
 P.BC.LoadAmplitude = 1;                       % force amplitude [N]

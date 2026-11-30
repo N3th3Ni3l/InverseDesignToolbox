@@ -12,6 +12,7 @@
 %                        exactly what it is made for (about 100 analyses for 4 variables).
 %
 %  Steps:  1. the problem (material, load, outputs, mesh, analysis)   2. design variables   3. isolation goal
+%          3b. clearance check (optional: gaps must stay open at BaseAccel)
 %          4. baseline check: does the generated part behave like the CAD part?   5. optimize   6. report   7. figures
 %          8. optional TET10 check   9. STL file   10. save
 %  Supports: the outer frame is clamped at its 4 bolt holes (found by position, idt_sizing_evaluate).
@@ -22,7 +23,8 @@
 
 clear; clc; close all;
 addpath(genpath(fileparts(mfilename('fullpath'))));
-RunName = 'design2';                 % results/Sizing_<RunName>.mat, .stl, figures
+RunName = 'design4';                 % results/Sizing_<RunName>.mat, .stl, figures
+SaveFigures = true;                  % also save every figure as PNG in results/ (keeps them in a batch run on a remote machine)
 
 %% 1. THE PROBLEM  (everything except the geometry; the geometry is generated from the dimensions)
 TPU = struct('Name', 'TPU', 'E', 33.23e6, 'nu', 0.45, 'rho', 1201);   % E from CALIBRATE_Stiffness.m (3 g, TET10)
@@ -66,17 +68,34 @@ S.Isolation.Band    = [80 500];                  % [Hz] band that must be blocke
 S.Isolation.Output  = 1;                         % the sensor
 S.Isolation.Pairs   = [3 3; 1 1; 2 2];           % [response base]: vertical->vertical AND both lateral directions (worst counts);
                                                  % [3 3] = vertical only (sliding / rocking modes in the band are then ignored)
-S.Isolation.Pass    = [];                        % optional flat passband, e.g. [2 50]; [] = none
+S.Isolation.Pass    = [2 15];                        % optional flat passband, e.g. [2 50]; [] = none
+
+%% 3b. CLEARANCE CHECK  (do the gaps holder <-> inner frame and inner frame <-> outer frame stay open while vibrating?)
+% Linear estimate (functions/sizing/idt_sizing_clearance.m): relative motion across each gap, at its 4 corners in x and y, for a
+% base acceleration of BaseAccel at every frequency of the sweep, base along x, y and z one at a time. A design whose gap closes
+% by more than MaxFraction of its width gets a penalty in the cost. COMMENT OUT the S.Clearance line to switch the check off.
+BaseAccel = 1 * 9.81;                            % [m/s^2] base acceleration amplitude: 1 g (the test measured about 0.3 g above 30 Hz)
+S.Clearance = struct('BaseAccel', BaseAccel, ...
+                     'MaxFraction', 0.5, ...     % allowed closure: half of the gap at rest
+                     'Weight', 10);              % penalty per unit of excess (0.1 too much = cost of a 1.6x higher peak T)
+useCl = isfield(S, 'Clearance') && ~isempty(S.Clearance);
 
 %% 4. BASELINE CHECK  (the generated part with today's dimensions must behave like the CAD part)
 % If these two disagree, the generator does not describe your part and nothing after this step can be trusted.
-CheckCAD = true;                                 % false = skip (saves two analyses)
+CheckCAD     = true;                             % false = skip (saves two analyses)
+PlotBaseline = true;                             % figures of the design BEFORE optimization (the CAD part), like SIM_HarmonicMotion.m:
+                                                 % parts, assembly faces, supports / load / outputs, mesh, design, FRF, mode shapes,
+                                                 % transmissibility. The generated part is only compared in numbers (below).
 if CheckCAD
     fprintf('--- Baseline check ---\n');
     Pc = P;  Pc.Geometry.Files = {'cad/design2(100mm).STEP'};  Pc.Geometry.Names = {'CAD'};
     Pc.Geometry.Materials = {TPU};  Pc.Geometry.Scale = 1;  Pc.Geometry.Rotate = [90 1 0 0];
-    [~, cadOut] = idt_sizing_evaluate([], S, idt_import_geometry(Pc));
-    [~, genOut] = idt_sizing_evaluate(x0, S);
+    S0 = S;  S0.Clearance = [];                  % same outputs in both models (no gap points)
+    S0.KeepModel = PlotBaseline;                 % the CAD model is kept for the figures
+    [~, cadOut] = idt_sizing_evaluate([], S0, idt_import_geometry(Pc));
+    S0.KeepModel = false;
+    [~, genOut] = idt_sizing_evaluate(x0, S0);
+    if useCl, [~, genCl] = idt_sizing_evaluate(x0, S); else, genCl = genOut; end   % today's clearance
     fprintf('                 CAD part      generated     difference\n');
     fprintf('  mass [g]       %8.2f      %8.2f      %+6.2f %%\n', cadOut.Mass * 1e3, genOut.Mass * 1e3, 100 * (genOut.Mass / cadOut.Mass - 1));
     for k = 1:min([6, numel(cadOut.Freqs), numel(genOut.Freqs)])
@@ -84,13 +103,35 @@ if CheckCAD
     end
     fprintf('  peak T in band %8.3g      %8.3g\n', cadOut.PeakT, genOut.PeakT);
     if ~isempty(cadOut.Error) || ~isempty(genOut.Error), fprintf('  errors: CAD "%s" | generated "%s"\n', cadOut.Error, genOut.Error); end
-    fprintf('  (want: frequencies and mass within about 1 %%)\n\n');
+    fprintf('  (want: frequencies and mass within about 1 %%)\n');
+    if useCl && ~isempty(genCl.Clearance)
+        c = genCl.Clearance;
+        fprintf('  clearance today (%.2g g): worst gap %s closes %.3f of %.1f mm (%.0f %%) at %.0f Hz, base along %s\n', ...
+            BaseAccel / 9.81, c.Name, c.Closure * 1e3, c.Gap * 1e3, 100 * c.Ratio, c.Freq, c.BaseDir);
+    end
+    fprintf('\n');
+
+    if PlotBaseline && isfield(cadOut, 'model')
+        try                                      % figures are optional: a plotting problem must not stop the optimization
+            bfigs = baseline_figures(cadOut, 'Before optimization');
+            if SaveFigures
+                rdir = fullfile(idt_root(), 'results');  if ~isfolder(rdir), mkdir(rdir); end
+                for k = 1:numel(bfigs)
+                    if ~isgraphics(bfigs(k), 'figure'), continue; end   % closed or replaced meanwhile: skip it
+                    exportgraphics(bfigs(k), fullfile(rdir, sprintf('Sizing_%s_baseline%02d.png', RunName, k)), 'Resolution', 120);
+                end
+            end
+        catch ME
+            warning('CASE_Sizing_Isolator:BaselinePlots', 'Baseline figures incomplete (%s); the run continues.', ME.message);
+        end
+    end
+    clear cadOut genOut genCl                    % the CAD model is large
 end
 
 %% 5. OPTIMIZE  (surrogateopt; every evaluation builds, meshes and analyses one design)
 % RAM: every parallel worker holds its own model, about 2.2 GB each (TET4, Hmax 1.5 mm, 60 modes), plus about 2.5 GB for this
 % MATLAB session. Rule of thumb: NumWorkers = floor((RAM_GB - 5) / 2.2)  ->  16 GB: 4 at most, 3 to be safe;  32 GB: 8 at most.
-NumWorkers = 3;                                  % 0 = no pool (serial, about 14 s per analysis)
+NumWorkers = 6;                                  % 0 = no pool (serial, about 14 s per analysis)
 Resume     = false;                              % true = continue the run saved in the checkpoint file (after a crash or Ctrl+C)
 checkpoint = fullfile(idt_root(), 'results', ['Sizing_' RunName '_checkpoint.mat']);
 
@@ -142,11 +183,18 @@ fprintf('                       best  %s Hz\n', sprintf('%.1f ', best.Freqs(1:mi
 fprintf('  mass               : today %.2f g  ->  best %.2f g\n', base.Mass * 1e3, best.Mass * 1e3);
 fprintf('  inner frame        : %.1f x %.1f mm (outer size)\n', 2e3 * best.info.InnerFrameHalfX(2), 2e3 * best.info.InnerFrameHalfY(2));
 fprintf('  modal coverage     : %.1fx   (want > 1.5)\n', best.Coverage);
+if useCl && ~isempty(best.Clearance)
+    cb = best.Clearance;  c0 = base.Clearance;
+    fprintf('  CLEARANCE at %.2g g base acceleration (allowed: %.0f %% of a gap closed)\n', BaseAccel / 9.81, 100 * cb.MaxFraction);
+    fprintf('    today: worst %s closes %.3f of %.1f mm (%.0f %%)\n', c0.Name, c0.Closure * 1e3, c0.Gap * 1e3, 100 * c0.Ratio);
+    fprintf('    best : worst %s closes %.3f of %.1f mm (%.0f %%) at %.0f Hz, base along %s   [%s]\n', cb.Name, ...
+        cb.Closure * 1e3, cb.Gap * 1e3, 100 * cb.Ratio, cb.Freq, cb.BaseDir, ternary(cb.Ratio <= cb.MaxFraction, 'OK', 'TOO CLOSE'));
+    disp(cb.Table);
+end
 fprintf('-----------------------------------------------\n');
 idt_sanity_checks(best.model, best.res, best.met);
 
 %% 7. FIGURES  (saved as PNG too, so a batch run on a remote machine keeps them)
-SaveFigures = true;
 figs = gobjects(0);
 figs(end + 1) = figure('Name', 'Sizing: outlines');
 plot(base.info.Outline, 'FaceColor', [0.7 0.7 0.7], 'FaceAlpha', 0.4); hold on;
@@ -158,15 +206,26 @@ figs(end + 1) = figure('Name', 'Sizing: search');
 ok = trials.Fval < S.Penalty;
 plot(find(ok), 10 .^ trials.Fval(ok), '.', 'MarkerSize', 12); hold on;
 plot(cummin(10 .^ trials.Fval), 'LineWidth', 1.5); set(gca, 'YScale', 'log'); grid on;
-xlabel('analysis'); ylabel('peak T in the band'); legend('each design', 'best so far');
+xlabel('analysis'); ylabel('10^{cost} = peak T (x clearance penalty)'); legend('each design', 'best so far');
 idt_plot_isolation(best.res, best.I, sprintf('best sizing, zeta %.2f, ', P.Analysis.Zeta));
 figs(end + 1) = gcf;
-idt_plot_analysis(best.model, [], best.res, 'Design', false, 'Transmissibility', false);
+if useCl                                         % the gap points are output points too: redo without them for a readable FRF figure
+    Sp = S;  Sp.Clearance = [];  [~, bestPlot] = idt_sizing_evaluate(xBest, Sp);
+else
+    bestPlot = best;
+end
+idt_plot_analysis(bestPlot.model, [], bestPlot.res, 'Design', false, 'Transmissibility', false);
 figs(end + 1) = gcf;
+clear bestPlot
 if SaveFigures
     rdir = fullfile(idt_root(), 'results');  if ~isfolder(rdir), mkdir(rdir); end
     for k = 1:numel(figs)
-        if isvalid(figs(k)), exportgraphics(figs(k), fullfile(rdir, sprintf('Sizing_%s_fig%d.png', RunName, k)), 'Resolution', 150); end
+        if ~isgraphics(figs(k), 'figure'), continue; end         % closed or replaced meanwhile: skip it
+        try
+            exportgraphics(figs(k), fullfile(rdir, sprintf('Sizing_%s_fig%d.png', RunName, k)), 'Resolution', 150);
+        catch ME
+            warning('CASE_Sizing_Isolator:SaveFigure', 'Figure %d not saved (%s).', k, ME.message);
+        end
     end
 end
 
@@ -186,3 +245,25 @@ best = rmfield(best, {'model', 'res'});          % large; rebuild with idt_sizin
 base = rmfield(base, {'model', 'res'});
 save(fullfile(idt_root(), 'results', ['Sizing_' RunName '.mat']), 'xBest', 'Jbest', 'best', 'base', 'trials', 'S', 'LB', 'UB');
 fprintf('Saved results/Sizing_%s.mat\n', RunName);
+
+function s = ternary(c, a, b)
+    if c, s = a; else, s = b; end
+end
+
+function figs = baseline_figures(o, label)
+% the figures of SIM_HarmonicMotion.m for one analysed part; the figure names start with label
+    nums = @(h) arrayfun(@(x) x.Number, h);     % figure numbers (works for an empty list)
+    before = nums(findall(groot, 'Type', 'figure'));
+    m = o.model;
+    plot_geometry(m.Geom);                      % each part | the fused assembly with face numbers
+    plot_bc(m.Geom, m.BC);                      % supports (red, here the bolt holes), load (magenta), outputs (green)
+    plot_mesh(m.Mesh);                          % surface + cut-away
+    idt_plot_analysis(m, [], o.res);            % design, FRF, mode shapes, transmissibility
+    figs = findall(groot, 'Type', 'figure');
+    [~, order] = sort(nums(figs));
+    figs = figs(order);
+    figs = figs(~ismember(nums(figs), before));
+    figs = figs(isgraphics(figs, 'figure'));    % only figures that still exist
+    for f = figs(:)', f.Name = [label ': ' f.Name]; end
+    figs = figs(:)';
+end

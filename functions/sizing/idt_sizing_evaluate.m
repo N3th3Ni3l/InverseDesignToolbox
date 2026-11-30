@@ -15,10 +15,19 @@ function [J, out] = idt_sizing_evaluate(p, S, geom)
 %       Penalty    cost of a design that cannot be built or analysed (2 = a peak T of 100)
 %       KeepModel  true = also return the model and the full result in out (for the final design; large)
 %       Quiet      true = suppress the printing of the model stages
+%       Clearance  [] = off (default). A struct switches on the CLEARANCE CHECK: how far the gaps holder <-> inner frame and
+%                  inner frame <-> outer frame close under a base acceleration (idt_sizing_gap_points, idt_sizing_clearance):
+%                    BaseAccel    [m/s^2] base acceleration amplitude, every frequency (9.81 = 1 g)
+%                    MaxFraction  allowed closure as a fraction of the gap at rest (0.5 = half the gap)
+%                    Weight       cost added per unit of excess:  J = log10(peak T) + Weight * max(0, closure/gap - MaxFraction)
+%                    Directions   base directions [1 2 3], each alone;  Freq  [f_low f_high] or [] = whole sweep
+%                  Only for generated geometries (not the CAD baseline). The gap points are added to the output points
+%                  AFTER the normal ones, so output 1 stays the sensor.
 %
-%   J   : log10(peak T in the band) (idt_isolation_cost); lower is better. S.Penalty if the design is impossible.
-%   out : .d (dimensions), .J, .PeakT, .PeakFreq, .Table (peak T per direction pair), .Freqs (first natural frequencies [Hz]), .Mass [kg], .Valid,
-%         .Coverage, .Time [s], .Error (message if it failed), and with KeepModel: .geom, .info, .model, .res, .met, .I
+%   J   : log10(peak T in the band) (idt_isolation_cost) + clearance penalty; lower is better. S.Penalty if impossible.
+%   out : .d (dimensions), .J, .JIsolation (without clearance penalty), .PeakT, .PeakFreq, .Table (peak T per direction
+%         pair), .Freqs (first natural frequencies [Hz]), .Mass [kg], .Valid, .Coverage, .Clearance ([] or the result of
+%         idt_sizing_clearance), .Time [s], .Error (message if it failed), and with KeepModel: .geom, .info, .model, .res, .met, .I
 %
 % Supports: the outer frame is clamped at its 4 bolt holes. They are found by POSITION (nodes on the hole walls), not by
 % face number, because the face numbers change with every new geometry.
@@ -26,10 +35,10 @@ function [J, out] = idt_sizing_evaluate(p, S, geom)
 % Author: Dr. Osman Sayginer (InverseDesignToolbox)
 
     t0 = tic;
-    S = idt_fill_defaults(S, struct('Fixed', [], 'Round', 1e-4, 'Penalty', 2, 'KeepModel', false, 'Quiet', true));
+    S = idt_fill_defaults(S, struct('Fixed', [], 'Round', 1e-4, 'Penalty', 2, 'KeepModel', false, 'Quiet', true, 'Clearance', []));
     J = S.Penalty;
-    out = struct('d', [], 'J', J, 'PeakT', NaN, 'PeakFreq', NaN, 'Table', table(), 'Freqs', [], 'Mass', NaN, 'Valid', false, ...
-                 'Coverage', NaN, 'Time', 0, 'Error', '');
+    out = struct('d', [], 'J', J, 'JIsolation', NaN, 'PeakT', NaN, 'PeakFreq', NaN, 'Table', table(), 'Freqs', [], 'Mass', NaN, ...
+                 'Valid', false, 'Coverage', NaN, 'Clearance', [], 'Time', 0, 'Error', '');
     try
         %% geometry
         info = [];
@@ -52,6 +61,14 @@ function [J, out] = idt_sizing_evaluate(p, S, geom)
         P.BC.FixedFaces = [];
         P.Analysis.Transmissibility = true;
         P = idt_prepare_params(P);
+        doCl = ~isempty(S.Clearance) && ~isempty(info);          % clearance check: generated geometries only
+        if doCl
+            Cc = idt_fill_defaults(S.Clearance, struct('BaseAccel', 9.81, 'MaxFraction', 0.5, 'Weight', 10, ...
+                                                       'Directions', [1 2 3], 'Freq', []));
+            [gp, G] = idt_sizing_gap_points(info);
+            n0 = size(P.BC.OutPoints, 1);                         % gap points come after the normal outputs
+            P.BC.OutPoints = [P.BC.OutPoints; gp];
+        end
         C = P.BC;  bx = C.ExtraMassBox;
         tol = 0.05 * hr + 1e-5;                                  % the 48-sided hole polygon lies within 0.3 % of the radius
         onHole = @(x, y, z) any(abs(hypot(x(:) - holes(:, 1)', y(:) - holes(:, 2)') - hr) <= tol, 2);
@@ -72,9 +89,16 @@ function [J, out] = idt_sizing_evaluate(p, S, geom)
         out.Coverage = res.ModalCoverage;
         if out.Valid
             J = Jc;
+            out.JIsolation = Jc;
             out.PeakT = iso.PeakT;
             out.Table = iso.Table;                                % peak T and its frequency per direction pair
             if istable(iso.Worst) && height(iso.Worst) > 0, out.PeakFreq = iso.Worst.PeakFreq(1); end
+            if doCl
+                cl = idt_sizing_clearance(res, G, n0, Cc);
+                cl.MaxFraction = Cc.MaxFraction;  cl.BaseAccel = Cc.BaseAccel;
+                out.Clearance = cl;
+                J = J + Cc.Weight * max(0, cl.Ratio - Cc.MaxFraction);
+            end
         else
             out.Error = 'not valid: the holder is cut off from the supports, or no transmissibility';
         end

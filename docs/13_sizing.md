@@ -36,6 +36,23 @@ Identical to `CASE_GA_Isolator.m` (`idt_isolation_cost`): the largest transmissi
 the band, `log10(peak T)` is minimized. With `Pairs = [3 3; 1 1; 2 2]` the worst of vertical and both lateral directions
 counts, so sliding and rocking modes inside the band are penalized as well.
 
+## 2b. Clearance check (optional, step 3b of the case)
+
+The analysis is linear and has no contact, and mode-shape figures are drawn exaggerated (largest motion = 8 % of the model
+size), so parts may *look* as if they pass through each other. The clearance check estimates the real relative motion across
+the two gaps (holder <-> inner frame, inner frame <-> outer frame) at their 4 corners in x and y, for a base acceleration
+`BaseAccel` applied along x, y and z one at a time at every frequency of the sweep:
+
+    closure(f) = |T(p) - T(q)| * BaseAccel / (2 pi f)^2          (p, q: points on the two sides of the gap)
+
+(`idt_sizing_gap_points`, `idt_sizing_clearance`). A design whose worst closure exceeds `MaxFraction` of the gap gets the
+penalty `Weight * (closure/gap - MaxFraction)` on its cost. Switch it off by commenting out the `S.Clearance = ...` line.
+The gap points are extra output points after the normal ones (output 1 stays the sensor).
+
+Measured 2026-11-30 at 1 g (TET4): today's design closes its worst gap by 0.09 of 14.5 mm (0.6 %); the softest design allowed
+(w1 2, L1 30, w2 2, L2 27 mm; f1 11.5 Hz, peak T 0.29) closes the 2 mm gap to the outer frame by 1.85 mm (92 %) at 20 Hz and
+is penalized; w1 2, L1 24, w2 3, L2 20 mm (f1 17.2 Hz, peak T 0.55) closes 7 % and passes.
+
 ## 3. The optimizer: `surrogateopt`
 
 Few variables and an expensive analysis (a new mesh every time) is the case `surrogateopt` (Global Optimization Toolbox) is

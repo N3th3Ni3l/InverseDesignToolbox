@@ -59,8 +59,33 @@ own model, about 2.2 GB each, plus about 2.5 GB for the main session. Step 5 of 
   lost connection, set `Resume = true` and run again to continue where it stopped.
 - `MaxFunctionEvaluations` is 90 (changed by the user).
 
+### Clearance check (added the same day)
+Mode-shape figures are exaggerated (largest motion = 8 % of the model size, about 14 mm here), so parts looked as if they passed
+through each other (modes at 38 and 47 Hz). The analysis is linear and has no contact, so the real question is whether the gaps
+close at a realistic vibration level. New files `functions/sizing/idt_sizing_gap_points.m` and
+`functions/sizing/idt_sizing_clearance.m`; `idt_sizing_evaluate.m` and the case use them:
+- step 3b of the case: `BaseAccel = 1 * 9.81` [m/s^2] (a variable) and `S.Clearance = struct(...)`; **comment out that line to
+  switch the check off** (then everything is as before: same cost, checked).
+- relative motion across both gaps at 4 corners, x and y, base along x, y, z one at a time, whole sweep:
+  `|T(p) - T(q)| * BaseAccel / (2 pi f)^2`. More than `MaxFraction` (0.5) of a gap closed adds `Weight` (10) x the excess to the cost.
+- report: worst gap today and for the best design, table of every gap; the FRF figure is drawn without the gap points.
+- also fixed: a design exactly at a geometric limit (e.g. L1 = 30 mm = 2.0 mm gap) was refused by rounding; now allowed.
+
+Tested at 1 g: see `docs/13_sizing.md` section 2b (today 0.6 % of a gap; the softest design 92 %, penalized).
+The base acceleration in the transmissibility test (run 019, IMU1 = base) was about 3 m/s^2 (0.3 g) above 30 Hz and
+12 m/s^2 (1.2 g) at 20 Hz.
+
+### Baseline figures (added the same day)
+Step 4 of the case draws, with `PlotBaseline = true`, the figures of `SIM_HarmonicMotion.m` for the design BEFORE optimization
+(the CAD part): imported parts, assembly faces, boundary conditions, mesh, design, FRF, mode shapes, transmissibility; the figure
+names start with "Before optimization:". 8 figures; with `SaveFigures = true` (set at the top of the case) they are saved as
+`results/Sizing_<RunName>_baseline01..08.png`. The generated part is compared with the CAD part in numbers only (mass,
+frequencies, peak T). A first version also drew the generated part and a comparison figure; removed at the user's request.
+Today's clearance is a third analysis (with the gap points).
+
 ### Status
-Ready for the full run on the remote machine. Untested: the pool-size and resume code (not run yet).
+Ready for the full run on the remote machine. Untested: the pool-size and resume code. The first full run (2:08 PM,
+`results/Sizing_design2.*`) was made before the clearance check; use a new `RunName` to keep it.
 
 ---
 
