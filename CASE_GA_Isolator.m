@@ -29,7 +29,8 @@ P.Design.Density = 30;                       % bigger bricks = fewer variables (
 P.Analysis.Transmissibility = true;          % REQUIRED for this goal (also switched on automatically)
 P.Analysis.FreqStart = 2;                    % the sweep must contain the band below
 P.Analysis.FreqEnd   = 500;                  % [Hz] end of the sweep; the band may end here at most
-P.Analysis.NModes    = 12;                   % modes kept: the highest should be above 1.5 x FreqEnd, or the high-frequency T is not reliable
+P.Analysis.NModes    = 20;                   % modes kept: the highest should be above 1.5 x FreqEnd, or the high-frequency T is not reliable
+                                             % (overnight: 12 -> 20 because all three axes are checked; see "modal coverage" in the report)
 P.Analysis.Zeta      = 0.05;                 % modal damping ratio: ASSUMED, measure it for your material. Resonance peaks are about 1/(2 Zeta):
                                              % 0.05 -> 10x, 0.3 -> 1.7x. A flat passband needs a high value (see docs/09_isolator.md)
 
@@ -40,16 +41,17 @@ H = struct();
 H.Objective = 'MinTransmissibility';         % ISOLATOR: the smallest peak transmissibility inside the band
 H.Isolation.Band    = [80 500];             % [f_low f_high] Hz that must be blocked
 H.Isolation.Output  = 1;                     % protected output point(s): 1 = holder centre, 2 = second point, 'all' = worst of all
-H.Isolation.Pairs   = [1 2;  2 1];                 % [response base] directions, 1 x, 2 y, 3 z: [3 3] = vertical base motion -> vertical response
-                                             % [3 3; 1 1; 2 2] would block vertical AND both lateral directions
+H.Isolation.Pairs   = [3 3; 1 1; 2 2];       % [response base] directions, 1 x, 2 y, 3 z: [3 3] = vertical base motion -> vertical response
+                                             % [3 3; 1 1; 2 2] = block vertical AND both lateral directions (the worst one counts)
 H.Isolation.Pass    = [2 60];               % FLAT PASSBAND [f_low f_high] Hz: T should stay near 1 here (no resonance peak); [] = no passband rule
 H.Isolation.PassTol = 3;                    % allowed deviation of 20*log10(T) in the passband [dB] (3 dB = T between 0.71 and 1.41)
                                              % between Pass(2) and Band(1) the response is free (the transition from passing to blocking)
-H.Isolation.TargetT = 0.5;                   % stop as soon as the peak T in the band is below this (0.1 = -20 dB); [] = never stop early
+H.Isolation.TargetT = [];                    % stop as soon as the peak T in the band is below this (0.1 = -20 dB); [] = never stop early
+                                             % (overnight: [] so the search keeps improving instead of stopping at T = 0.5)
 H.VolMax      = [];                          % optional: largest volume fraction of the design domain, 0..1
-H.PopSize     = 40;                          % individuals per generation (each one is a real analysis)
-H.Generations = 25;                          % maximum number of generations
-H.StallGenerations = 6;                     % stop when the best cost has not improved for this many generations
+H.PopSize     = 60;                          % individuals per generation (each one is a real analysis)       (overnight: 40 -> 60)
+H.Generations = 80;                          % maximum number of generations                                  (overnight: 25 -> 80)
+H.StallGenerations = 15;                     % stop when the best cost has not improved for this many generations (overnight: 6 -> 15)
 H.EliteCount  = 3;                           % best individuals copied unchanged into the next generation
 H.CrossoverFraction = 0.8;                   % fraction of children made by two-point crossover
 H.MutationRate = 0.004;                      % probability that a brick flips
@@ -59,9 +61,12 @@ H.UseParallel  = true;                       % evaluate the population in parall
 H.Seed         = 1;                          % random seed of the starting population
 % PRINTABILITY: every individual is cleaned (no checkerboards / islands / thin features) and the answer is polished.
 H.Clean  = struct('MinWidth', 3, 'CloseGaps', 3, 'Overhang', false, 'KeepOnly', 'loadpath');
-H.Polish = struct('MaxSteps', 8, 'Tol', 0.5);       % brick-by-brick fine tuning of the peak T with the real analysis; [] = off
+H.Polish = struct('MaxSteps', 20, 'Tol', 0.5);      % brick-by-brick fine tuning of the peak T with the real analysis; [] = off (overnight: 8 -> 20)
 
 %% 3. OPTIMIZE  (evolve the layouts; every individual is cleaned and analysed with transmissibility)
+% TOWER (16 GB RAM): 2 workers. The default pool (4 workers) ran the tower out of memory. genetic_optimize and the
+% polish step reuse this pool instead of opening their own.
+delete(gcp('nocreate')); parpool('Processes', 2, 'IdleTimeout', Inf);
 out = genetic_optimize(model, H);
 met = out.met;  res = out.res;  I = out.H.Isolation;
 

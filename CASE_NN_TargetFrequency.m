@@ -19,30 +19,33 @@ clear; clc; close all;
 addpath(genpath(fileparts(mfilename('fullpath'))));
 
 %% 1. LOAD THE PROBLEM  (the parameters saved by SIM_HarmonicMotion.m)
-ProblemName = 'test2';
+ProblemName = 'Design3';
 P = idt_load_params(ProblemName);
 
-% Changes for the optimization run (the same ones as in CASE_SIMP_TargetFrequency.m, so results are comparable):
-P.Design.Density = 20;                       % bigger bricks = fewer variables (402 bricks)
+% Changes for the optimization run (the same brick size as CASE_GA_Isolator.m, so the two results are comparable):
+P.Design.Density = 30;                       % bigger bricks = fewer variables (402 bricks)
 P.Analysis.Transmissibility = false;         % not needed for the search: every analysis is faster
+P.Analysis.NModes = 6;                       % only f1 (and f2 for the report) are used: fewer modes = less memory per worker
 
 model = idt_build_model(P);
 
 %% 2. GOAL AND OPTIONS  (every option is explained in optimizers/neural/nn_options.m)
 H = struct();
 H.Objective    = 'TargetF1';       % 'TargetF1' = hit a natural frequency | 'MaximizeF1' = highest f1 for VolMax
-H.TargetF1     = 100;              % goal for the first natural frequency [Hz]  ('TargetF1')
+H.TargetF1     = 55;               % goal for the first natural frequency [Hz]  ('TargetF1')
+                                   % 55 Hz: isolation (T < 1) starts at about sqrt(2) x f1 = 78 Hz, i.e. below the 80-500 Hz band
 H.VolMax       = [];               % largest volume fraction of the design domain, 0..1 (needed for 'MaximizeF1')
-H.NumSamples   = 1000;             % random layouts analysed to start with (more = better network, longer)
+H.NumSamples   = 2500;             % random layouts analysed to start with (more = better network, longer)   (overnight: 1000 -> 2500)
 H.VolFracRange = [0.05 0.45];      % volume fraction of the random layouts
 H.FieldRadius  = 6e-3;             % smoothness of the random layouts [m]
 H.UseParallel  = true;             % analyse layouts in parallel (Parallel Computing Toolbox)
 H.Network      = 'cnn';            % 'cnn' = 3-D convolutional network | 'mlp' = fully connected
 H.MaxEpochs    = 300;              % training epochs (early stopping on held-back data)
+H.MiniBatch    = 32;               % training mini-batch size (default 64; 32 = less memory while training)
 H.PopSize      = 200;              % genetic algorithm: individuals per generation
 H.Generations  = 60;               % genetic algorithm: generations
-H.TopK         = 24;               % candidates per pass verified with the real FEA
-H.Rounds       = 4;                % train + search + verify cycles
+H.TopK         = 48;               % candidates per pass verified with the real FEA                        (overnight: 24 -> 48)
+H.Rounds       = 6;                % train + search + verify cycles                                        (overnight: 4 -> 6)
 H.Passes       = 2;                % search + verify passes per round; the network is calibrated between passes
 H.VerifiedWeight = 5;              % verified layouts count this much when retraining
 H.Seed         = 1;                % random seed
@@ -51,10 +54,13 @@ H.Clean        = struct('MinWidth', 2, ...        % smallest feature width in br
                         'CloseGaps', 2, ...       % one-brick gaps and holes are filled
                         'Overhang', false, ...    % true = remove bricks without support below (print bottom-up)
                         'KeepOnly', 'loadpath');  % keep only groups joining supports and load ('attached' | 'all')
-H.Polish       = struct('MaxSteps', 6, 'Tol', 0.5);   % brick-by-brick fine tuning with the real analysis; [] = off
+H.Polish       = struct('MaxSteps', 12, 'Tol', 0.5);  % brick-by-brick fine tuning with the real analysis; [] = off (overnight: 6 -> 12)
 
 
 %% 3. OPTIMIZE  (training data -> network -> ga on the network -> verification, repeated)
+% TOWER (16 GB RAM): 2 workers. The default pool (4 workers) ran the tower out of memory on Nov 19. The dataset and
+% polish steps reuse this pool instead of opening their own.
+delete(gcp('nocreate')); parpool('Processes', 2, 'IdleTimeout', Inf);
 out = nn_optimize(model, H);
 met = out.met;
 
@@ -75,12 +81,12 @@ idt_plot_brick_selection(model.Geom, model.Bricks, out.M);       % the layout as
 idt_plot_analysis(model, out.X, out.res, 'Design', true, 'Transmissibility', false);   % response, modes
 
 %% 6. MANUFACTURABLE SHAPE: preview and STL file  (the part you print; checked for a closed surface)
-stl = idt_export_stl(model, out.X, ['nn_design_' ProblemName]);          % results/nn_design_<ProblemName>.stl, in mm
+stl = idt_export_stl(model, out.X, ['nn_design_' ProblemName '_' H.Network]);   % results/nn_design_<ProblemName>_<cnn|mlp>.stl, in mm
 
 %% 7. SAVE  (out.D keeps all analysed layouts: they can train other networks)
 if ~isfolder(fullfile(idt_root(), 'results')), mkdir(fullfile(idt_root(), 'results')); end
-save(fullfile(idt_root(), 'results', ['NN_' ProblemName '.mat']), 'out', 'H', 'P');
-fprintf('Saved results/NN_%s.mat\n', ProblemName);
+save(fullfile(idt_root(), 'results', ['NN_' ProblemName '_' H.Network '.mat']), 'out', 'H', 'P');
+fprintf('Saved results/NN_%s_%s.mat\n', ProblemName, H.Network);
 
 function o = ternary(c, a, b)
     if c, o = a; else, o = b; end
