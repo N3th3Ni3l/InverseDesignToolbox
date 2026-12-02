@@ -17,14 +17,34 @@
 %          8. optional TET10 check   9. STL file   10. save
 %  Supports: the outer frame is clamped at its 4 bolt holes (found by position, idt_sizing_evaluate).
 %
-%  Runs well in batch mode on a remote machine:  matlab -batch "CASE_Sizing_Isolator"  (figures are saved as PNG, step 7).
+%  Runs well in batch mode on a remote machine:  matlab -batch "runsim('CASE_Sizing_Isolator')"  or
+%  matlab -batch "CASE_Sizing_Isolator". Either way every file of the run (figures as PNG, STL, results .mat, log) ends up in
+%  ONE folder you can download (see OUTPUT FOLDER below).
 %
 % Author: Dr. Osman Sayginer (InverseDesignToolbox)
 
 clear; clc; close all;
 addpath(genpath(fileparts(mfilename('fullpath'))));
-RunName = 'design4';                 % results/Sizing_<RunName>.mat, .stl, figures
-SaveFigures = true;                  % also save every figure as PNG in results/ (keeps them in a batch run on a remote machine)
+RunName = 'design4';                 % name in the output files: Sizing_<RunName>.mat, sizing_<RunName>.stl, Sizing_<RunName>_fig*.png
+SaveFigures = true;                  % also save every figure as PNG (keeps them in a batch run on a remote machine)
+
+% OUTPUT FOLDER: one folder per run, so runs never overwrite each other and the folder can be downloaded as a whole.
+%   started by runsim  -> runsim's run folder (~/projects/results/CASE_Sizing_Isolator_<date>_<time>/, next to its log.txt,
+%                         workspace.mat and figure*.png)
+%   started otherwise  -> results/Sizing_<RunName>_<date>_<time>/ in the toolbox, with its own log.txt
+OutDir = '';
+if isappdata(groot, 'runsim')
+    rs = getappdata(groot, 'runsim');
+    if isstruct(rs) && isfield(rs, 'outDir'), OutDir = char(rs.outDir); end
+    clear rs
+end
+OwnLog = isempty(OutDir);
+if OwnLog
+    OutDir = fullfile(idt_root(), 'results', ['Sizing_' RunName '_' char(datetime('now', 'Format', 'yyyyMMdd_HHmmss'))]);
+end
+if ~isfolder(OutDir), mkdir(OutDir); end
+if OwnLog, diary(fullfile(OutDir, 'log.txt')); end
+fprintf('Output folder: %s\n', OutDir);
 
 %% 1. THE PROBLEM  (everything except the geometry; the geometry is generated from the dimensions)
 TPU = struct('Name', 'TPU', 'E', 33.23e6, 'nu', 0.45, 'rho', 1201);   % E from CALIBRATE_Stiffness.m (3 g, TET10)
@@ -118,10 +138,9 @@ if CheckCAD
         try                                      % figures are optional: a plotting problem must not stop the optimization
             bfigs = baseline_figures(cadOut, 'Before optimization');
             if SaveFigures
-                rdir = fullfile(idt_root(), 'results');  if ~isfolder(rdir), mkdir(rdir); end
                 for k = 1:numel(bfigs)
                     if ~isgraphics(bfigs(k), 'figure'), continue; end   % closed or replaced meanwhile: skip it
-                    exportgraphics(bfigs(k), fullfile(rdir, sprintf('Sizing_%s_baseline%02d.png', RunName, k)), 'Resolution', 120);
+                    exportgraphics(bfigs(k), fullfile(OutDir, sprintf('Sizing_%s_baseline%02d.png', RunName, k)), 'Resolution', 120);
                 end
             end
         catch ME
@@ -221,11 +240,10 @@ idt_plot_analysis(bestPlot.model, [], bestPlot.res, 'Design', false, 'Transmissi
 figs(end + 1) = gcf;
 clear bestPlot
 if SaveFigures
-    rdir = fullfile(idt_root(), 'results');  if ~isfolder(rdir), mkdir(rdir); end
     for k = 1:numel(figs)
         if ~isgraphics(figs(k), 'figure'), continue; end         % closed or replaced meanwhile: skip it
         try
-            exportgraphics(figs(k), fullfile(rdir, sprintf('Sizing_%s_fig%d.png', RunName, k)), 'Resolution', 150);
+            exportgraphics(figs(k), fullfile(OutDir, sprintf('Sizing_%s_fig%d.png', RunName, k)), 'Resolution', 150);
         catch ME
             warning('CASE_Sizing_Isolator:SaveFigure', 'Figure %d not saved (%s).', k, ME.message);
         end
@@ -241,13 +259,15 @@ if CheckTET10
 end
 
 %% 9. STL FILE  (the generated part, exact, in mm)
-stl = idt_cutters_export_stl(best.geom, ['sizing_' RunName], struct('Preview', usejava('desktop')));
+stl = idt_cutters_export_stl(best.geom, fullfile(OutDir, ['sizing_' RunName]), struct('Preview', usejava('desktop')));
 
 %% 10. SAVE  (trials = every analysed design: trials.X dimensions, trials.Fval cost)
 best = rmfield(best, {'model', 'res'});          % large; rebuild with idt_sizing_evaluate(xBest, S) if needed
 base = rmfield(base, {'model', 'res'});
-save(fullfile(idt_root(), 'results', ['Sizing_' RunName '.mat']), 'xBest', 'Jbest', 'best', 'base', 'trials', 'S', 'LB', 'UB');
-fprintf('Saved results/Sizing_%s.mat\n', RunName);
+save(fullfile(OutDir, ['Sizing_' RunName '.mat']), 'xBest', 'Jbest', 'best', 'base', 'trials', 'S', 'LB', 'UB');
+if isfile(checkpoint), copyfile(checkpoint, OutDir); end   % the checkpoint itself stays in results/ so Resume finds it
+fprintf('Saved in %s\n', OutDir);
+if OwnLog, diary off; end
 
 function s = ternary(c, a, b)
     if c, s = a; else, s = b; end
