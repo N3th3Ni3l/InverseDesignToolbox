@@ -57,17 +57,17 @@ H.Isolation.PassTol = 3;                    % allowed deviation of 20*log10(T) i
 H.Isolation.TargetT = [];                    % stop as soon as the peak T in the band is below this (0.1 = -20 dB); [] = never stop early
 H.VolMax      = [];                          % optional: largest volume fraction of the design domain, 0..1
 H.PopSize     = 60;                          % individuals per generation (each one is a real analysis)
-H.Generations = 120;                          % maximum number of generations
+H.Generations = 40;                          % maximum number of generations
 H.StallGenerations = 10;                     % stop when the best cost has not improved for this many generations
 H.EliteCount  = 3;                           % best individuals copied unchanged into the next generation
 H.CrossoverFraction = 0.8;                   % fraction of children made by two-point crossover
-H.MutationRate = 0.004;                      % probability that a brick flips
+H.MutationRate = 0.01;                      % probability that a brick flips
 H.VolFracRange = [0.05 0.45];                % volume fraction of the random starting layouts
 H.FieldRadius  = [];                         % smoothness of the random starting layouts [m]; [] = 2 brick edges (any brick size)
 H.UseParallel  = true;                       % evaluate the population in parallel (Parallel Computing Toolbox)
 H.Seed         = 1;                          % random seed of the starting population
 % PRINTABILITY: every individual is cleaned (no checkerboards / islands / thin features) and the answer is polished.
-H.Clean  = struct('MinWidth', 3, 'CloseGaps', 3, 'Overhang', false, 'KeepOnly', 'loadpath');
+H.Clean  = struct('MinWidth', 2, 'CloseGaps', 3, 'Overhang', true, 'KeepOnly', 'loadpath');
 H.Polish = struct('MaxSteps', 20, 'Tol', 0.5);       % brick-by-brick fine tuning of the peak T with the real analysis; [] = off
                                              % (every step analyses each boundary brick toggled: often 100+ analyses per step)
 
