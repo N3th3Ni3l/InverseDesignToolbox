@@ -27,7 +27,7 @@ function [geom, info] = idt_isolator_geometry(d, mat, fix)
 %   FrameThick  [5 mm]           thickness of the outer frame plate
 %   BossSize    [15 mm]          square bolt bosses in the 4 frame corners (edge length, from the outer corner)
 %   BossThick   [5 mm]           height of the bosses ON TOP of the frame plate (5 + 5 = 10 mm at the bolts); 0 = no bosses
-%   HoleXY      [52.5 mm]        bolt holes at (+/-HoleXY, +/-HoleXY)
+%   HoleXY      [52.5 mm]        bolt holes at (+/-HoleXY, +/-HoleXY): centre-to-centre spacing 2 x HoleXY (105 mm)
 %   HoleR       [2.5 mm]         bolt hole radius (a 48-sided polygon)
 %   InnerArmX   [4.5 mm]         x of the inner-arm centre lines
 %   OuterArmY   [0.5]            y of the outer-arm centre lines as a fraction of the inner frame's outer half-height
@@ -69,7 +69,10 @@ function [geom, info] = idt_isolator_geometry(d, mat, fix)
             Fi - bOut >= fix.MinGap - tl,                 sprintf('inner frame too close to the outer frame in y (L1 too long: gap %.1f mm)', (Fi - bOut) * 1e3); ...
             xArm + d.w1 / 2 <= hx + tl,                   'inner arm wider than the holder can carry (w1 too large)'; ...
             xArm + d.w1 / 2 < aIn,                        'inner arm runs into the side of the inner frame'; ...
-            abs(yArm) + d.w2 / 2 <= bOut + tl,            'outer arm wider than the inner frame side (w2 too large)'};
+            abs(yArm) + d.w2 / 2 <= bOut + tl,            'outer arm wider than the inner frame side (w2 too large)'; ...
+            fix.HoleXY - fix.HoleR > Fi && fix.HoleXY + fix.HoleR < Fo, ...
+                sprintf('bolt holes (HoleXY %.2f mm, radius %.2f mm) do not fit on the outer frame (%.1f to %.1f mm)', ...
+                        fix.HoleXY * 1e3, fix.HoleR * 1e3, Fi * 1e3, Fo * 1e3)};
     bad = find(~[chk{:, 1}], 1);
     if ~isempty(bad), error('idt_isolator_geometry:Infeasible', 'Impossible isolator: %s.', chk{bad, 2}); end
 

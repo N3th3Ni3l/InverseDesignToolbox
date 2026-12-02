@@ -50,7 +50,9 @@ P.Analysis.Transmissibility = true;
 S = struct();
 S.P     = P;
 S.Mat   = TPU;                                   % one material for everything, or {layer, frame}
-S.Fixed = [];                                    % fixed dimensions: [] = cad/design2(100mm).STEP (see idt_isolator_geometry)
+HoleSpacing = 100e-3;                            % [m] outer-frame bolt holes: centre-to-centre distance (square pattern)
+                                                 % (cad/design2(100mm).STEP itself has 105 mm; the baseline check in step 4 uses that)
+S.Fixed = struct('HoleXY', HoleSpacing / 2);     % fixed dimensions that differ from cad/design2(100mm).STEP (see idt_isolator_geometry)
 S.Round = 0.1e-3;                                % dimensions in steps of 0.1 mm
 S.Penalty = 2;                                   % cost of an impossible design (peak T = 100)
 
@@ -91,6 +93,7 @@ if CheckCAD
     Pc = P;  Pc.Geometry.Files = {'cad/design2(100mm).STEP'};  Pc.Geometry.Names = {'CAD'};
     Pc.Geometry.Materials = {TPU};  Pc.Geometry.Scale = 1;  Pc.Geometry.Rotate = [90 1 0 0];
     S0 = S;  S0.Clearance = [];                  % same outputs in both models (no gap points)
+    S0.Fixed.HoleXY = 52.5e-3;                   % compare like with like: the CAD part's own bolt holes (105 mm apart), in both models
     S0.KeepModel = PlotBaseline;                 % the CAD model is kept for the figures
     [~, cadOut] = idt_sizing_evaluate([], S0, idt_import_geometry(Pc));
     S0.KeepModel = false;
