@@ -87,7 +87,11 @@ function out = genetic_optimize(model, H)
     end
     [xb, ~, ~, output] = ga(cost, nVar * (1 + three), [], [], [], [], [], [], [], opts);
 
-    X = decode_layout(xb, nVar, three, Cs, H.Clean);                      % 0/1 layout, or 0/1/2 (void/structure/damper)
+    [X, rev] = decode_layout(xb, nVar, three, Cs, H.Clean);              % 0/1 layout, or 0/1/2 (void/structure/damper)
+    if rev
+        warning('genetic_optimize:Reverted', ['The best layout could not be cleaned without cutting the load path, so it is ' ...
+            'NOT printable as is (every individual was rejected?). Check H.Clean and the result.']);
+    end
 
     polish = [];
     if ~isempty(H.Polish) && three && H.Verbose, fprintf('  (polish is skipped for three-state designs: it toggles single bricks of the structure only)\n'); end
@@ -130,30 +134,47 @@ function J = genetic_cost(x, cm, cc, H, volBrick, volTot, isTarget, fref)
 % cost of ONE individual (lower is better): clean -> real analysis -> goal
     model = cm.Value;  Cs = cc.Value;
     three = isfield(model, 'Damper') && ~isempty(model.Damper);
-    xb = decode_layout(x, model.NumVars, three, Cs, H.Clean);
+    [xb, reverted] = decode_layout(x, model.NumVars, three, Cs, H.Clean);
     if ~any(xb), J = 50; return; end
+    if reverted, J = 50; return; end                                        % cleaning failed: the raw layout is not printable
     [res, m] = idt_analyze(model, xb);
     if ~m.Valid || ~isfinite(m.f1) || m.f1 <= 1, J = 50; return; end        % cut off or hinge-like
-    if isTarget
-        J = ((m.f1 - H.TargetF1) / H.TargetF1)^2;
-    elseif strcmp(H.Objective, 'MinTransmissibility')
-        J = idt_isolation_cost(res, H.Isolation);
-        if ~isfinite(J), J = 50; return; end
-    else
-        J = -m.f1 / fref;
-    end
+    J = goal_cost(res, m, H, isTarget, fref);
+    if ~isfinite(J), J = 50; return; end
+    J = J + loose_penalty(m, model);                                        % material that is not attached by faces
     if ~isempty(H.VolMax)
         vol = sum(volBrick(xb > 0)) / volTot;
         J = J + 10 * max(0, vol - H.VolMax) / H.VolMax;
     end
 end
 
-function X = decode_layout(x, nVar, three, Cs, cleanOpt)
+function J = goal_cost(res, m, H, isTarget, fref)
+% the goal alone (lower is better)
+    if isTarget
+        J = ((m.f1 - H.TargetF1) / H.TargetF1)^2;
+    elseif strcmp(H.Objective, 'MinTransmissibility')
+        J = idt_isolation_cost(res, H.Isolation);
+    else
+        J = -m.f1 / fref;
+    end
+end
+
+function p = loose_penalty(m, model)
+% Elements the solver dropped because they hang on by an edge / corner or float free (m.Dropped) are not part of the
+% structure that was analysed, but they would be printed. 1 + the dropped share of the mesh: any layout without loose
+% material beats one with it unless the goal differs by more than 1 (a factor 10 in peak transmissibility).
+    p = 0;
+    if isfinite(m.Dropped) && m.Dropped > 0, p = 1 + m.Dropped / model.NumElems; end
+end
+
+function [X, reverted] = decode_layout(x, nVar, three, Cs, cleanOpt)
 % genome -> layout. Bits 1..nVar: brick present. With a damper grade, bits nVar+1..2*nVar: that brick is damper. The present bricks
-% are cleaned (printable); X is logical (present) or 0 / 1 / 2 (void / structure / damper).
+% are cleaned (printable); X is logical (present) or 0 / 1 / 2 (void / structure / damper). reverted = true when the cleaning
+% would have cut the load path and idt_clean_bricks returned the layout UNCLEANED (thin features, edge contacts).
     x = x(:) > 0.5;
     pres = x(1:nVar);
-    if ~isempty(Cs), pres = idt_clean_bricks(Cs, pres, cleanOpt); end
+    reverted = false;
+    if ~isempty(Cs), [pres, rep] = idt_clean_bricks(Cs, pres, cleanOpt);  reverted = rep.Reverted; end
     X = pres;
     if three, X = double(pres) + double(pres & x(nVar + 1:2 * nVar)); end
 end

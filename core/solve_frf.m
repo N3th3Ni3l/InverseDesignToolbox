@@ -10,7 +10,8 @@ function res = solve_frf(model, X, varargin)
 % It is off by default so optimizer runs pay nothing for it.
 %
 % Removed bricks are deleted from the mesh. Pieces that are no longer connected to a
-% clamped node are dropped (res.DroppedElems). The response is computed by modal
+% clamped node through shared element FACES are dropped (res.DroppedElems): a piece hanging on by an edge or a
+% corner counts as loose, not as attached. The response is computed by modal
 % superposition (modal damping Zeta, or per-mode damping from material loss factors, see below) with a static correction for
 % truncated modes. If model.Damper exists (three-state design), X = 0 is void, X = 1 the structural grade and X = 2 the soft damper
 % grade: damper elements get model.Damper.KScale / RhoScale / Eta. A logical X means void / structure. res.ZetaModes = damping of every mode.
@@ -58,13 +59,17 @@ function res = solve_frf(model, X, varargin)
     end
     nAct = nnz(act);
     cn = model.Elem(act, :);
-    G = graph(repmat(cn(:,1), npe - 1, 1), reshape(cn(:, 2:end), [], 1), [], model.NumNodes);
-    comp = conncomp(G);
     fixedAct = model.FixedNodes(ismember(model.FixedNodes, cn(:)));
     if isempty(fixedAct), res.SolveTime = toc(t0); return; end
-    keepComp = unique(comp(fixedAct));
-    keepE = ismember(comp(cn(:,1)), keepComp);
-    if ~all(ismember(comp([model.LoadNodes; model.OutNodes]), keepComp))
+    % Connectivity by shared element FACES: pieces that touch the rest only along an edge or at a corner (thin slivers
+    % left when the bricks around them are removed, checkerboard contacts) are hinges with no real attachment. They are
+    % dropped like floating pieces instead of becoming zero-frequency mechanisms (counted in res.DroppedElems).
+    compE = face_components(cn);
+    isFix = false(model.NumNodes, 1);  isFix(fixedAct) = true;
+    keepComp = unique(compE(any(isFix(cn), 2)));
+    keepE = ismember(compE, keepComp);
+    inKept = false(model.NumNodes, 1);  inKept(cn(keepE, :)) = true;
+    if ~all(inKept([model.LoadNodes; model.OutNodes]))
         res.SolveTime = toc(t0); return;
     end
     eid = find(act); eid = eid(keepE);
@@ -225,4 +230,23 @@ end
 function uo = uOb_of(us, b, oFree, has, nDof)
 % static solution of base direction b at the output dofs
     uo = zeros(nDof, 1); uo(has) = us(oFree(has), b);
+end
+
+function comp = face_components(cn)
+% connected components of the elements in cn (one row per element; TET4 or TET10, corners in columns 1-4) when two
+% elements count as connected only if they share a whole triangular face (3 corner nodes)
+    nE = size(cn, 1);
+    c = uint64(cn(:, 1:4));
+    F = [c(:, [1 2 3]); c(:, [1 2 4]); c(:, [1 3 4]); c(:, [2 3 4])];
+    F = sort(F, 2);
+    if max(F(:)) < 2^21
+        key = bitshift(F(:, 1), 42) + bitshift(F(:, 2), 21) + F(:, 3);   % one exact integer per face
+    else
+        [~, ~, k] = unique(F, 'rows');  key = uint64(k);                 % very large meshes (2 million nodes or more)
+    end
+    own = repmat((1:nE)', 4, 1);
+    [key, ord] = sort(key);  own = own(ord);
+    same = key(1:end-1) == key(2:end);                      % a shared face appears twice in a row
+    G = graph(own([same; false]), own([false; same]), [], nE);
+    comp = conncomp(G)';
 end

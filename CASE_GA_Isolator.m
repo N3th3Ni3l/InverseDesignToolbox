@@ -12,29 +12,37 @@
 %
 %  A frequency target on f1 alone does NOT make an isolator: a second mode inside the band puts a peak above 1 there.
 %
-%  Steps:  1. load the problem   2. isolation goal and options   3. optimize   4. report   5. figures
-%          6. manufacturable shape: preview + STL file   7. save
+%  Steps:  1. load the problem   2. isolation goal and options   3. build the model (modes sized automatically)
+%          4. optimize   5. report   6. figures
+%          7. manufacturable shape: preview + STL file   8. save
 %
 % Author: Dr. Osman Sayginer (InverseDesignToolbox)
 
 clear; clc; close all;
 addpath(genpath(fileparts(mfilename('fullpath'))));
 
-%% 1. LOAD THE PROBLEM  (the parameters saved by SIM_HarmonicMotion.m)
+%% 1. LOAD THE PROBLEM  (the parameters saved by SIM_HarmonicMotion.m: any parts, any number of design parts, any brick grid)
 ProblemName = 'Design3';
 P = idt_load_params(ProblemName);
+P = idt_fill_defaults(P, idt_default_params());     % older problem files may miss newer fields
 
-% Changes for the isolator run:
-P.Design.Density = 30;                       % bigger bricks = fewer variables (402 bricks)
+% Geometry, materials, damping (P.Analysis.Zeta or material loss factors), mesh and brick grid come from the problem file.
+% Override them here only on purpose, for example:
+%   P.Design.Density = 30;                   % bigger bricks = fewer variables
+%   P.Design.Layers  = [0 0 2];              % hard brick counts per axis [nx ny nz] (0 = follow Density)
+%   P.Analysis.Zeta  = 0.05;                 % modal damping ratio: use the MEASURED value of your material. Resonance peaks are
+%                                            % about 1/(2 Zeta) high: 0.05 -> 10x, 0.17 -> 3x (see docs/09_isolator.md)
 P.Analysis.Transmissibility = true;          % REQUIRED for this goal (also switched on automatically)
-P.Analysis.FreqStart = 2;                    % the sweep must contain the band below
-P.Analysis.FreqEnd   = 500;                  % [Hz] end of the sweep; the band may end here at most
-P.Analysis.NModes    = 20;                   % modes kept: the highest should be above 1.5 x FreqEnd, or the high-frequency T is not reliable
-                                             % (overnight: 12 -> 20 because all three axes are checked; see "modal coverage" in the report)
-P.Analysis.Zeta      = 0.05;                 % modal damping ratio: ASSUMED, measure it for your material. Resonance peaks are about 1/(2 Zeta):
-                                             % 0.05 -> 10x, 0.3 -> 1.7x. A flat passband needs a high value (see docs/09_isolator.md)
 
-model = idt_build_model(P);
+% Make ALL design material switchable. Grid cells at the outline of a design part that are mostly empty (MinFill) or that
+% overlap another part (MaxOverlap) are otherwise not bricks, and their design material stays in EVERY layout as permanent
+% slivers. Once the bricks around such a sliver are removed it hangs on by an edge: a zero-frequency mechanism or loose
+% material. Elements of the other parts inside a brick always stay solid (only design material is ever removed).
+SwitchAllDesignMaterial = true;
+if SwitchAllDesignMaterial && strcmpi(P.Design.Type, 'bricks')
+    P.Design.MinFill    = min(P.Design.MinFill, 0.1);
+    P.Design.MaxOverlap = 1;
+end
 
 %% 2. ISOLATION GOAL AND OPTIONS  (explained in functions/analysis/idt_isolation_options.m and optimizers/genetic/genetic_options.m)
 H = struct();
@@ -47,30 +55,60 @@ H.Isolation.Pass    = [2 60];               % FLAT PASSBAND [f_low f_high] Hz: T
 H.Isolation.PassTol = 3;                    % allowed deviation of 20*log10(T) in the passband [dB] (3 dB = T between 0.71 and 1.41)
                                              % between Pass(2) and Band(1) the response is free (the transition from passing to blocking)
 H.Isolation.TargetT = [];                    % stop as soon as the peak T in the band is below this (0.1 = -20 dB); [] = never stop early
-                                             % (overnight: [] so the search keeps improving instead of stopping at T = 0.5)
 H.VolMax      = [];                          % optional: largest volume fraction of the design domain, 0..1
-H.PopSize     = 60;                          % individuals per generation (each one is a real analysis)       (overnight: 40 -> 60)
-H.Generations = 80;                          % maximum number of generations                                  (overnight: 25 -> 80)
-H.StallGenerations = 15;                     % stop when the best cost has not improved for this many generations (overnight: 6 -> 15)
+H.PopSize     = 40;                          % individuals per generation (each one is a real analysis)
+H.Generations = 40;                          % maximum number of generations
+H.StallGenerations = 10;                     % stop when the best cost has not improved for this many generations
 H.EliteCount  = 3;                           % best individuals copied unchanged into the next generation
 H.CrossoverFraction = 0.8;                   % fraction of children made by two-point crossover
 H.MutationRate = 0.004;                      % probability that a brick flips
 H.VolFracRange = [0.05 0.45];                % volume fraction of the random starting layouts
-H.FieldRadius  = 6e-3;                       % smoothness of the random starting layouts [m]
+H.FieldRadius  = [];                         % smoothness of the random starting layouts [m]; [] = 2 brick edges (any brick size)
 H.UseParallel  = true;                       % evaluate the population in parallel (Parallel Computing Toolbox)
 H.Seed         = 1;                          % random seed of the starting population
 % PRINTABILITY: every individual is cleaned (no checkerboards / islands / thin features) and the answer is polished.
 H.Clean  = struct('MinWidth', 3, 'CloseGaps', 3, 'Overhang', false, 'KeepOnly', 'loadpath');
-H.Polish = struct('MaxSteps', 20, 'Tol', 0.5);      % brick-by-brick fine tuning of the peak T with the real analysis; [] = off (overnight: 8 -> 20)
+H.Polish = struct('MaxSteps', 8, 'Tol', 0.5);       % brick-by-brick fine tuning of the peak T with the real analysis; [] = off
+                                             % (every step analyses each boundary brick toggled: often 100+ analyses per step)
 
-%% 3. OPTIMIZE  (evolve the layouts; every individual is cleaned and analysed with transmissibility)
-% TOWER (16 GB RAM): 2 workers. The default pool (4 workers) ran the tower out of memory. genetic_optimize and the
-% polish step reuse this pool instead of opening their own.
-delete(gcp('nocreate')); parpool('Processes', 2, 'IdleTimeout', Inf);
+% The sweep follows the goal: it must contain the passband and the band; nothing above the band is needed (a higher
+% FreqEnd only asks for more modes).
+fLow = H.Isolation.Band(1);  if ~isempty(H.Isolation.Pass), fLow = min(fLow, H.Isolation.Pass(1)); end
+P.Analysis.FreqStart = fLow;
+P.Analysis.FreqEnd   = H.Isolation.Band(2);
+% Resolution: a resonance peak is about 2 x Zeta x f wide. With a coarser step a peak can fall between two sweep points and
+% look much lower than it is, and the GA learns to hide resonances there.
+fRes = H.Isolation.Band(1);  if ~isempty(H.Isolation.Pass), fRes = min(fRes, H.Isolation.Pass(2)); end
+P.Analysis.FreqStep = min(P.Analysis.FreqStep, max(P.Analysis.Zeta * fRes, 0.25));
+
+%% 3. BUILD THE MODEL
+model = idt_build_model(P);
+assert(model.NumVars > 0, 'CASE_GA_Isolator:NoBricks', ['Problem "%s" has no switchable design bricks ' ...
+    '(P.Design.Type = ''%s''). Use P.Design.Type = ''bricks'' and P.Design.Part = the part(s) to design.'], ProblemName, P.Design.Type);
+g = model.Bricks.Grid;
+if isempty(H.FieldRadius), H.FieldRadius = 2 * min(g.Size(g.N > 1 | all(g.N == 1))); end
+% Enough modes for the soft layouts the GA tries (not just the full part): the highest kept mode must be above
+% 1.5 x FreqEnd, or the transmissibility at the top of the band is not reliable.
+model = idt_auto_nmodes(model, struct('Coverage', 1.5, 'VolFracRange', H.VolFracRange, ...
+                                      'FieldRadius', H.FieldRadius, 'Clean', H.Clean, 'Seed', H.Seed));
+
+%% 4. OPTIMIZE  (evolve the layouts; every individual is cleaned and analysed with transmissibility)
+% Parallel workers: each one holds its own copy of the model, so RAM sets the limit (about 2 GB each for a 100k-element
+% model, plus about 2.5 GB for this session): 16 GB -> 2, at most 3.  0 = serial. genetic_optimize and the polish step
+% reuse this pool instead of opening the default (one worker per core) one.
+NumWorkers = 2;
+if NumWorkers > 0 && H.UseParallel && license('test', 'Distrib_Computing_Toolbox') && ~isempty(ver('parallel'))
+    pool = gcp('nocreate');
+    if isempty(pool) || pool.NumWorkers ~= NumWorkers
+        delete(pool);  parpool('Processes', NumWorkers, 'IdleTimeout', Inf);
+    end
+else
+    H.UseParallel = false;
+end
 out = genetic_optimize(model, H);
 met = out.met;  res = out.res;  I = out.H.Isolation;
 
-%% 4. REPORT
+%% 5. REPORT
 fprintf('\n---------------- ISOLATOR RESULT ----------------\n');
 fprintf('  real FEA analyses used : %d  (%d generations), total time %.0f s\n', out.NumEvaluations, out.Generations, out.TotalTime);
 fprintf('  design bricks kept     : %d of %d\n', nnz(out.X), model.NumVars);
@@ -84,20 +122,20 @@ fprintf('  PEAK T IN THE BAND     : %.3g  (%.1f dB)  at %.0f Hz   [%s]\n', out.P
 disp(out.Isolation.Table);
 fprintf('  f1 / f2                : %.2f / %.2f Hz\n', met.f1, met.f2);
 fprintf('  mass                   : %.2f g\n', met.Mass * 1e3);
-fprintf('  floating elements      : %d\n', met.Dropped);
+fprintf('  loose elements         : %d   (floating, or hanging on by an edge / corner: want 0)\n', met.Dropped);
 fprintf('  modal coverage         : %.1fx   (want > 1.5; below that the T at the top of the band is not reliable)\n', res.ModalCoverage);
 fprintf('-------------------------------------------------\n');
 
-%% 5. FIGURES
+%% 6. FIGURES
 genetic_plot_history(out);                                       % best and mean cost per generation
 idt_plot_brick_selection(model.Geom, model.Bricks, out.M);       % the layout as clean bricks
 idt_plot_isolation(res, I, sprintf('zeta %.2f, ', P.Analysis.Zeta));                                      % transmissibility with the band marked
 idt_plot_analysis(model, out.X, res, 'Design', false, 'Transmissibility', false);   % force response, modes
 
-%% 6. MANUFACTURABLE SHAPE: preview and STL file  (the part you print; checked for a closed surface)
+%% 7. MANUFACTURABLE SHAPE: preview and STL file  (the part you print; checked for a closed surface)
 stl = idt_export_stl(model, out.X, ['isolator_design_' ProblemName]);    % results/isolator_design_<ProblemName>.stl, in mm
 
-%% 7. SAVE
+%% 8. SAVE
 if ~isfolder(fullfile(idt_root(), 'results')), mkdir(fullfile(idt_root(), 'results')); end
 save(fullfile(idt_root(), 'results', ['ISO_' ProblemName '.mat']), 'out', 'H', 'P');
 fprintf('Saved results/ISO_%s.mat\n', ProblemName);

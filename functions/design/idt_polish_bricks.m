@@ -54,7 +54,14 @@ function [X, hist] = idt_polish_bricks(model, X, goal, C, cleanOpt, opt)
         if isTarget && ok && abs(f1 - goal.TargetF1) < opt.Tol, break; end
         if isIso && ok && ~isempty(goal.Isolation.TargetT) && isempty(goal.Isolation.Pass) && f1 < log10(goal.Isolation.TargetT), break; end
         cand = boundary_toggles(C, X, N);
-        if ~isempty(cleanOpt), cand = idt_clean_bricks(C, cand, cleanOpt); end
+        if ~isempty(cleanOpt)                                % each candidate cleaned; drop those the cleaning had to give back raw
+            keepC = true(size(cand, 1), 1);
+            for q = 1:size(cand, 1)
+                [xq, rq] = idt_clean_bricks(C, cand(q, :)', cleanOpt);
+                cand(q, :) = xq';  keepC(q) = ~rq.Reverted;
+            end
+            cand = cand(keepC, :);
+        end
         cand = cand(any(cand, 2), :);
         cand = unique(cand, 'rows');
         cand = cand(~ismember(cand, X', 'rows'), :);
@@ -112,6 +119,7 @@ function v = value(model, x, iso, I)
     v = NaN;
     [res, m] = idt_analyze(model, x);
     if ~m.Valid || ~isfinite(m.f1) || m.f1 <= 1, return; end     % cut off or a hinge-like mechanism (f1 about 0): never accept
+    if isfinite(m.Dropped) && m.Dropped > 0, return; end           % loose material (hangs on by an edge / corner): never accept
     if iso, v = idt_isolation_cost(res, I); else, v = m.f1; end
 end
 
