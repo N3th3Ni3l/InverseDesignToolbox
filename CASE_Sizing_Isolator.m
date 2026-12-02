@@ -25,7 +25,7 @@
 
 clear; clc; close all;
 addpath(genpath(fileparts(mfilename('fullpath'))));
-RunName = 'design4';                 % name in the output files: Sizing_<RunName>.mat, sizing_<RunName>.stl, Sizing_<RunName>_fig*.png
+RunName = '2frameDesign';                 % name in the output files: Sizing_<RunName>.mat, sizing_<RunName>.stl, Sizing_<RunName>_fig*.png
 SaveFigures = true;                  % also save every figure as PNG (keeps them in a batch run on a remote machine)
 
 % OUTPUT FOLDER: one folder per run, so runs never overwrite each other and the folder can be downloaded as a whole.
@@ -72,8 +72,8 @@ S.P     = P;
 S.Mat   = TPU;                                   % one material for everything, or {layer, frame}
 % OUTER FIXED FRAME (square ring, clamped at its 4 bolt holes). cad/design2(100mm).STEP: 120 mm outside, 15 mm wide, holes
 % 105 mm apart. The baseline check in step 4 always uses those CAD values, so it compares like with like.
-FrameOuter  = 120e-3;                            % [m] outside edge length of the frame
-FrameWidth  = 15e-3;                             % [m] width of the frame ring (outside edge -> inside edge); the corner bolt
+FrameOuter  = 110e-3;                            % [m] outside edge length of the frame
+FrameWidth  = 10e-3;                             % [m] width of the frame ring (outside edge -> inside edge); the corner bolt
                                                  %     bosses are made this size too, so they never hang over the opening
 HoleSpacing = 100e-3;                            % [m] bolt holes: centre-to-centre distance (square pattern). The holes must lie
                                                  %     on the ring: FrameOuter - 2*FrameWidth + 2*HoleR < HoleSpacing < FrameOuter - 2*HoleR
@@ -104,7 +104,7 @@ S.Isolation.Pass    = [2 15];                        % optional flat passband, e
 % by more than MaxFraction of its width gets a penalty in the cost. COMMENT OUT the S.Clearance line to switch the check off.
 BaseAccel = 1 * 9.81;                            % [m/s^2] base acceleration amplitude: 1 g (the test measured about 0.3 g above 30 Hz)
 S.Clearance = struct('BaseAccel', BaseAccel, ...
-                     'MaxFraction', 0.5, ...     % allowed closure: half of the gap at rest
+                     'MaxFraction', 0.6, ...     % allowed closure: half of the gap at rest
                      'Weight', 10);              % penalty per unit of excess (0.1 too much = cost of a 1.6x higher peak T)
 useCl = isfield(S, 'Clearance') && ~isempty(S.Clearance);
 
@@ -159,7 +159,7 @@ end
 %% 5. OPTIMIZE  (surrogateopt; every evaluation builds, meshes and analyses one design)
 % RAM: every parallel worker holds its own model, about 2.2 GB each (TET4, Hmax 1.5 mm, 60 modes), plus about 2.5 GB for this
 % MATLAB session. Rule of thumb: NumWorkers = floor((RAM_GB - 5) / 2.2)  ->  16 GB: 4 at most, 3 to be safe;  32 GB: 8 at most.
-NumWorkers = 6;                                  % 0 = no pool (serial, about 14 s per analysis)
+NumWorkers = 4;                                  % 0 = no pool (serial, about 14 s per analysis)
 Resume     = false;                              % true = continue the run saved in the checkpoint file (after a crash or Ctrl+C)
 checkpoint = fullfile(idt_root(), 'results', ['Sizing_' RunName '_checkpoint.mat']);
 
