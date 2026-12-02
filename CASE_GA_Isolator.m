@@ -22,7 +22,7 @@ clear; clc; close all;
 addpath(genpath(fileparts(mfilename('fullpath'))));
 
 %% 1. LOAD THE PROBLEM  (the parameters saved by SIM_HarmonicMotion.m: any parts, any number of design parts, any brick grid)
-ProblemName = 'Design3';
+ProblemName = 'origDesign';
 P = idt_load_params(ProblemName);
 P = idt_fill_defaults(P, idt_default_params());     % older problem files may miss newer fields
 
@@ -51,13 +51,13 @@ H.Isolation.Band    = [80 500];             % [f_low f_high] Hz that must be blo
 H.Isolation.Output  = 1;                     % protected output point(s): 1 = holder centre, 2 = second point, 'all' = worst of all
 H.Isolation.Pairs   = [3 3; 1 1; 2 2];       % [response base] directions, 1 x, 2 y, 3 z: [3 3] = vertical base motion -> vertical response
                                              % [3 3; 1 1; 2 2] = block vertical AND both lateral directions (the worst one counts)
-H.Isolation.Pass    = [2 60];               % FLAT PASSBAND [f_low f_high] Hz: T should stay near 1 here (no resonance peak); [] = no passband rule
+H.Isolation.Pass    = [2 30];               % FLAT PASSBAND [f_low f_high] Hz: T should stay near 1 here (no resonance peak); [] = no passband rule
 H.Isolation.PassTol = 3;                    % allowed deviation of 20*log10(T) in the passband [dB] (3 dB = T between 0.71 and 1.41)
                                              % between Pass(2) and Band(1) the response is free (the transition from passing to blocking)
 H.Isolation.TargetT = [];                    % stop as soon as the peak T in the band is below this (0.1 = -20 dB); [] = never stop early
 H.VolMax      = [];                          % optional: largest volume fraction of the design domain, 0..1
-H.PopSize     = 40;                          % individuals per generation (each one is a real analysis)
-H.Generations = 40;                          % maximum number of generations
+H.PopSize     = 60;                          % individuals per generation (each one is a real analysis)
+H.Generations = 120;                          % maximum number of generations
 H.StallGenerations = 10;                     % stop when the best cost has not improved for this many generations
 H.EliteCount  = 3;                           % best individuals copied unchanged into the next generation
 H.CrossoverFraction = 0.8;                   % fraction of children made by two-point crossover
@@ -68,7 +68,7 @@ H.UseParallel  = true;                       % evaluate the population in parall
 H.Seed         = 1;                          % random seed of the starting population
 % PRINTABILITY: every individual is cleaned (no checkerboards / islands / thin features) and the answer is polished.
 H.Clean  = struct('MinWidth', 3, 'CloseGaps', 3, 'Overhang', false, 'KeepOnly', 'loadpath');
-H.Polish = struct('MaxSteps', 8, 'Tol', 0.5);       % brick-by-brick fine tuning of the peak T with the real analysis; [] = off
+H.Polish = struct('MaxSteps', 20, 'Tol', 0.5);       % brick-by-brick fine tuning of the peak T with the real analysis; [] = off
                                              % (every step analyses each boundary brick toggled: often 100+ analyses per step)
 
 % The sweep follows the goal: it must contain the passband and the band; nothing above the band is needed (a higher
@@ -96,7 +96,7 @@ model = idt_auto_nmodes(model, struct('Coverage', 1.5, 'VolFracRange', H.VolFrac
 % Parallel workers: each one holds its own copy of the model, so RAM sets the limit (about 2 GB each for a 100k-element
 % model, plus about 2.5 GB for this session): 16 GB -> 2, at most 3.  0 = serial. genetic_optimize and the polish step
 % reuse this pool instead of opening the default (one worker per core) one.
-NumWorkers = 2;
+NumWorkers = 4;
 if NumWorkers > 0 && H.UseParallel && license('test', 'Distrib_Computing_Toolbox') && ~isempty(ver('parallel'))
     pool = gcp('nocreate');
     if isempty(pool) || pool.NumWorkers ~= NumWorkers

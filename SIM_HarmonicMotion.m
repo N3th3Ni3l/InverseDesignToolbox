@@ -24,7 +24,7 @@
 clear; clc; close all;
 addpath(genpath(fileparts(mfilename('fullpath'))));
 
-ProblemName = '2FrameDesign';      % the parameters are saved as results/<ProblemName>.mat (step 9)
+ProblemName = 'origDesign';      % the parameters are saved as results/<ProblemName>.mat (step 9)
 P = struct();                           % all parameters are collected in P, step by step
 
 
@@ -32,20 +32,18 @@ P = struct();                           % all parameters are collected in P, ste
 %% 1. IMPORT AND VIEW THE GEOMETRY  (check: is everything imported correctly? note the face numbers)
 % STEP / IGES / STL files; relative paths start in the toolbox folder (cad/...). Any number of parts.
 % Where parts overlap, the FIRST part owns the overlap. Face numbers depend on this order.
-P.Geometry.Files = {'cad\design3\fixedFrame.STEP'...
-                    'cad\design3\outerDesign.STEP'...
-                    'cad\design3\innnerFixedFrame.STEP'...
-                    'cad\design3\innerDesign.STEP'...
-                    'cad\design3\holder.STEP'}; % part 1: central holder (carries the sensor)   % part 2: design frame (the part that can be redesigned) };        % part 3: outer fixed frame
-P.Geometry.Names = {'fixedFrame', 'outerDesign', 'innerFrame', 'innerDesign', 'Holder'};
+P.Geometry.Files = {'cad\01FixedFrame.STEP'...
+                    'cad\02DesignFrame.STEP'...
+                    'cad\03AccHolder.STEP'}; % part 1: central holder (carries the sensor)   % part 2: design frame (the part that can be redesigned) };        % part 3: outer fixed frame
+P.Geometry.Names = {'FixedFrame', 'Design', 'Holder'};
 P.Geometry.Scale = 1;   
-P.Geometry.Rotate = [90 1 0 0];                              % file units -> meters (STEP is already meters; STL in mm: 1e-3)
+P.Geometry.Rotate = [0 1 0 0];                              % file units -> meters (STEP is already meters; STL in mm: 1e-3)
 
 % Materials: a library name ('Aluminum-6061', 'Structural-Steel', 'PLA', ... see core/get_material_properties.m)
 % or your own struct(Name, E [Pa], nu, rho [kg/m^3]).
 TPU       = struct('Name', 'TPU',       'E', 33.23e6, 'nu', 0.45, 'rho', 1201);
 TPU_heavy = struct('Name', 'TPU-Heavy', 'E', 0.05e9, 'nu', 0.45, 'rho', 2000);
-P.Geometry.Materials = {TPU, TPU, TPU, TPU, TPU};        % one per file, same order
+P.Geometry.Materials = {TPU, TPU, TPU};        % one per file, same order
 
 geom = idt_import_geometry(P);
 plot_geometry(geom);            % figure 1: each imported part (check size and shape) | figure 2: the fused assembly WITH FACE NUMBERS
@@ -54,11 +52,11 @@ faces = list_faces(geom);       % table: face ID, centroid, size (helps to ident
 
 %% 2. BRICK THE DESIGN DOMAIN  (check: do the bricks cover the part you want to redesign?)
 % The part an optimizer may change is cut into a grid of switchable bricks (1 = present, 0 = removed).
-P.Design.Type         = 'none';   % 'bricks' | 'none' (no design domain: analyse the geometry as imported)
-P.Design.Part         = [2 4];          % which part is the design domain (index in Files above)
+P.Design.Type         = 'bricks';   % 'bricks' | 'none' (no design domain: analyse the geometry as imported)
+P.Design.Part         = [2];          % which part is the design domain (index in Files above)
 P.Design.MinPrintSize = 1.0e-3;     % smallest printable feature [m]
-P.Design.Density      = 30;         % 0 = coarse bricks ... 100 = finest (edge = MinPrintSize)
-P.Design.Layers       = [0 0 1];    % hard layer count [nx ny nz]; 0 = automatic. [0 0 3] = exactly 3 layers in z
+P.Design.Density      = 60;         % 0 = coarse bricks ... 100 = finest (edge = MinPrintSize)
+P.Design.Layers       = [0 0 2];    % hard layer count [nx ny nz]; 0 = automatic. [0 0 3] = exactly 3 layers in z
 P.Design.MinFill      = 0.5;        % a grid cell becomes a brick only if >= 50 % full of design material
 P.Design.MaxOverlap   = 0;          % ... and overlaps other parts by at most this fraction
 
@@ -81,14 +79,14 @@ if strcmpi(P.Design.Type, 'bricks'), idt_plot_brick_selection(geom, bricks, M); 
 
 %% 4. BOUNDARY CONDITIONS AND LOAD  (check: supports red, load arrow magenta, outputs green)
 % Read the face numbers from the figure of step 1 (or the table `faces`) and enter them here.
-P.BC.FixedFaces    = [4 3 5 6];                 % clamped faces (u = v = w = 0), here the 4 bolt holes
+P.BC.FixedFaces    = [5 6 7 8 ];                 % clamped faces (u = v = w = 0), here the 4 bolt holes
 P.BC.LoadPoint    = [0 0 5e-3];                % [x y z] where the harmonic force acts [m]
 P.BC.LoadDirection = [0 0 1];                   % force direction (z = vertical)
 P.BC.LoadAmplitude = 1;                       % force amplitude [N]
 P.BC.OutPoints     = [0 0 5e-3; ...             % response points [m], one per row (output 1, 2, ...)
                       0 5.76e-3 4e-3];
 P.BC.ExtraMass     = (3*10^-3);                     % lumped extra mass, e.g. a sensor [kg] (0 = none)
-P.BC.ExtraMassBox  = [-10.5e-3 10.5e-3 -8e-3 8e-3 0 5e-3];   % where it sits [xmin xmax ymin ymax zmin zmax], rotated frame (z up)
+P.BC.ExtraMassBox  = [-10.25e-3 10.25e-3 -8e-3 8e-3 -Inf Inf];   % where it sits [xmin xmax ymin ymax zmin zmax], rotated frame (z up)
 
 idt_validate_params(P, geom);       % plain-language check of everything entered so far (stops with a list of problems)
 bc = idt_make_bc(P);
@@ -100,7 +98,7 @@ plot_bc(geom, bc);
 % The mesh follows the CAD surfaces and is independent of the bricks.
 % Keep Hmax <= about 0.7 x the brick edge (printed in step 2), otherwise step 6 warns about bricks
 % that contain no element and cannot be switched.
-P.Mesh.Hmax   = 1.5e-3;             % target element size [m]
+P.Mesh.Hmax   = 1e-3;             % target element size [m]
 P.Mesh.Order  = 'linear';           % 'linear' = TET4 (fast, ~18 % too stiff) | 'quadratic' = TET10 (accurate, slower)
 P.Mesh.Refine = {};                 % local refinement, e.g. {[1 2 3 4], 1e-3} = finer mesh at faces 1-4
 
