@@ -24,7 +24,7 @@
 clear; clc; close all;
 addpath(genpath(fileparts(mfilename('fullpath'))));
 
-ProblemName = 'shapeDesign';      % the parameters are saved as results/<ProblemName>.mat (step 9)
+ProblemName = '2FrameDesign';      % the parameters are saved as results/<ProblemName>.mat (step 9)
 P = struct();                           % all parameters are collected in P, step by step
 
 
@@ -32,18 +32,20 @@ P = struct();                           % all parameters are collected in P, ste
 %% 1. IMPORT AND VIEW THE GEOMETRY  (check: is everything imported correctly? note the face numbers)
 % STEP / IGES / STL files; relative paths start in the toolbox folder (cad/...). Any number of parts.
 % Where parts overlap, the FIRST part owns the overlap. Face numbers depend on this order.
-P.Geometry.Files = {'cad\fixedFrame(shape).STEP'...
-                    'cad\design(shape).STEP'...
-                    'cad\center(shape).STEP'}; % part 1: central holder (carries the sensor)   % part 2: design frame (the part that can be redesigned) };        % part 3: outer fixed frame
-P.Geometry.Names = {'Frame', 'Design', 'Center'};
+P.Geometry.Files = {'cad\design3\fixedFrame.STEP'...
+                    'cad\design3\outerDesign.STEP'...
+                    'cad\design3\innnerFixedFrame.STEP'...
+                    'cad\design3\innerDesign.STEP'...
+                    'cad\design3\holder.STEP'}; % part 1: central holder (carries the sensor)   % part 2: design frame (the part that can be redesigned) };        % part 3: outer fixed frame
+P.Geometry.Names = {'fixedFrame', 'outerDesign', 'innerFrame', 'innerDesign', 'Holder'};
 P.Geometry.Scale = 1;   
-P.Geometry.Rotate = [0 1 0 0];                              % file units -> meters (STEP is already meters; STL in mm: 1e-3)
+P.Geometry.Rotate = [90 1 0 0];                              % file units -> meters (STEP is already meters; STL in mm: 1e-3)
 
 % Materials: a library name ('Aluminum-6061', 'Structural-Steel', 'PLA', ... see core/get_material_properties.m)
 % or your own struct(Name, E [Pa], nu, rho [kg/m^3]).
 TPU       = struct('Name', 'TPU',       'E', 33.23e6, 'nu', 0.45, 'rho', 1201);
 TPU_heavy = struct('Name', 'TPU-Heavy', 'E', 0.05e9, 'nu', 0.45, 'rho', 2000);
-P.Geometry.Materials = {TPU, TPU, TPU};        % one per file, same order
+P.Geometry.Materials = {TPU, TPU, TPU, TPU, TPU};        % one per file, same order
 
 geom = idt_import_geometry(P);
 plot_geometry(geom);            % figure 1: each imported part (check size and shape) | figure 2: the fused assembly WITH FACE NUMBERS
@@ -53,7 +55,7 @@ faces = list_faces(geom);       % table: face ID, centroid, size (helps to ident
 %% 2. BRICK THE DESIGN DOMAIN  (check: do the bricks cover the part you want to redesign?)
 % The part an optimizer may change is cut into a grid of switchable bricks (1 = present, 0 = removed).
 P.Design.Type         = 'none';   % 'bricks' | 'none' (no design domain: analyse the geometry as imported)
-P.Design.Part         = [2];          % which part is the design domain (index in Files above)
+P.Design.Part         = [2 4];          % which part is the design domain (index in Files above)
 P.Design.MinPrintSize = 1.0e-3;     % smallest printable feature [m]
 P.Design.Density      = 30;         % 0 = coarse bricks ... 100 = finest (edge = MinPrintSize)
 P.Design.Layers       = [0 0 1];    % hard layer count [nx ny nz]; 0 = automatic. [0 0 3] = exactly 3 layers in z
