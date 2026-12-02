@@ -75,8 +75,9 @@ S.Mat   = TPU;                                   % one material for everything, 
 FrameOuter  = 110e-3;                            % [m] outside edge length of the frame
 FrameWidth  = 10e-3;                             % [m] width of the frame ring (outside edge -> inside edge); the corner bolt
                                                  %     bosses are made this size too, so they never hang over the opening
-HoleSpacing = 100e-3;                            % [m] bolt holes: centre-to-centre distance (square pattern). The holes must lie
-                                                 %     on the ring: FrameOuter - 2*FrameWidth + 2*HoleR < HoleSpacing < FrameOuter - 2*HoleR
+HoleSpacing = 100e-3;                            % [m] bolt holes: centre-to-centre distance (square pattern), in the solid ring
+                                                 %     corners: inside the outside edge and clear of the opening's corners
+                                                 %     (smaller frame, e.g. origDesign: CASE_Sizing_Isolator_origDesign.m)
 S.Fixed = struct('FrameHalf', [FrameOuter, FrameOuter - 2 * FrameWidth] / 2, ...   % outside / inside half-size
                  'BossSize', FrameWidth, 'HoleXY', HoleSpacing / 2);               % (see idt_isolator_geometry)
 S.Round = 0.1e-3;                                % dimensions in steps of 0.1 mm
