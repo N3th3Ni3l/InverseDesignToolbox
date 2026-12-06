@@ -1,0 +1,33 @@
+{
+  "stopOnError": false,
+  "jobs": [
+    {
+      "label": "sizing origDesign, 2.5 mm layer, vertical only",
+      "script": "CASE_Sizing_Isolator_origDesign",
+      "set": [
+        { "name": "RunName",           "value": "'orig_25mm_z'" },
+        { "name": "NumWorkers",        "value": 3 },
+        { "name": "LayerThick",        "value": 0.0025 },
+        { "name": "S.Isolation.Pairs", "value": "[3 3]" }
+      ]
+    },
+    {
+      "label": "sizing origDesign, 1.5 mm layer, all directions",
+      "script": "CASE_Sizing_Isolator_origDesign",
+      "set": [
+        { "name": "RunName",    "value": "'orig_15mm_xyz'" },
+        { "name": "NumWorkers", "value": 3 },
+        { "name": "LayerThick", "value": 0.0015 }
+      ]
+    },
+    {
+      "label": "GA isolator origDesign (switched off: set enabled to true)",
+      "script": "CASE_GA_Isolator",
+      "enabled": false,
+      "set": [
+        { "name": "NumWorkers",    "value": 3 },
+        { "name": "H.Generations", "value": 40 }
+      ]
+    }
+  ]
+}

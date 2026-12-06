@@ -24,7 +24,7 @@
 clear; clc; close all;
 addpath(genpath(fileparts(mfilename('fullpath'))));
 
-ProblemName = 'origDesign';      % the parameters are saved as results/<ProblemName>.mat (step 9)
+ProblemName = 'design4';      % the parameters are saved as results/<ProblemName>.mat (step 9)
 P = struct();                           % all parameters are collected in P, step by step
 
 
@@ -32,9 +32,9 @@ P = struct();                           % all parameters are collected in P, ste
 %% 1. IMPORT AND VIEW THE GEOMETRY  (check: is everything imported correctly? note the face numbers)
 % STEP / IGES / STL files; relative paths start in the toolbox folder (cad/...). Any number of parts.
 % Where parts overlap, the FIRST part owns the overlap. Face numbers depend on this order.
-P.Geometry.Files = {'cad\01FixedFrame.STEP'...
-                    'cad\02DesignFrame.STEP'...
-                    'cad\03AccHolder.STEP'}; % part 1: central holder (carries the sensor)   % part 2: design frame (the part that can be redesigned) };        % part 3: outer fixed frame
+P.Geometry.Files = {'cad\Design4\outframe.STEP'...
+                    'cad\Design4\design.STEP'...
+                    'cad\Design4\holder.STEP'}; % part 1: central holder (carries the sensor)   % part 2: design frame (the part that can be redesigned) };        % part 3: outer fixed frame
 P.Geometry.Names = {'FixedFrame', 'Design', 'Holder'};
 P.Geometry.Scale = 1;   
 P.Geometry.Rotate = [0 1 0 0];                              % file units -> meters (STEP is already meters; STL in mm: 1e-3)
@@ -55,7 +55,7 @@ faces = list_faces(geom);       % table: face ID, centroid, size (helps to ident
 P.Design.Type         = 'bricks';   % 'bricks' | 'none' (no design domain: analyse the geometry as imported)
 P.Design.Part         = [2];          % which part is the design domain (index in Files above)
 P.Design.MinPrintSize = 1.0e-3;     % smallest printable feature [m]
-P.Design.Density      = 60;         % 0 = coarse bricks ... 100 = finest (edge = MinPrintSize)
+P.Design.Density      = 70;         % 0 = coarse bricks ... 100 = finest (edge = MinPrintSize)
 P.Design.Layers       = [0 0 2];    % hard layer count [nx ny nz]; 0 = automatic. [0 0 3] = exactly 3 layers in z
 P.Design.MinFill      = 0.5;        % a grid cell becomes a brick only if >= 50 % full of design material
 P.Design.MaxOverlap   = 0;          % ... and overlaps other parts by at most this fraction
@@ -98,7 +98,7 @@ plot_bc(geom, bc);
 % The mesh follows the CAD surfaces and is independent of the bricks.
 % Keep Hmax <= about 0.7 x the brick edge (printed in step 2), otherwise step 6 warns about bricks
 % that contain no element and cannot be switched.
-P.Mesh.Hmax   = 1e-3;             % target element size [m]
+P.Mesh.Hmax   = 0.85e-3;             % target element size [m]
 P.Mesh.Order  = 'linear';           % 'linear' = TET4 (fast, ~18 % too stiff) | 'quadratic' = TET10 (accurate, slower)
 P.Mesh.Refine = {};                 % local refinement, e.g. {[1 2 3 4], 1e-3} = finer mesh at faces 1-4
 
