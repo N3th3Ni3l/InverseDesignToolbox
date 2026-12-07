@@ -153,6 +153,7 @@ idt_sanity_checks(model, res, met);     % modal coverage? mesh fine enough? no f
 idt_plot_analysis(model, X, res, 'Design', false);      % 'Design', true also redraws the design figure
 
 
+
 %% 10. SAVE THE PARAMETERS  (so an optimizer can use exactly the same problem)
 idt_save_params(P, ProblemName);
 % Optional: export the design as STL (in mm):
