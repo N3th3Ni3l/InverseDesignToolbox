@@ -24,7 +24,7 @@
 clear; clc; close all;
 addpath(genpath(fileparts(mfilename('fullpath'))));
 
-ProblemName = 'design5';      % the parameters are saved as results/<ProblemName>.mat (step 9)
+ProblemName = 'design6';      % the parameters are saved as results/<ProblemName>.mat (step 9)
 P = struct();                           % all parameters are collected in P, step by step
 
 
