@@ -24,7 +24,7 @@
 clear; clc; close all;
 addpath(genpath(fileparts(mfilename('fullpath'))));
 
-ProblemName = 'design4';      % the parameters are saved as results/<ProblemName>.mat (step 9)
+ProblemName = 'design5';      % the parameters are saved as results/<ProblemName>.mat (step 9)
 P = struct();                           % all parameters are collected in P, step by step
 
 
@@ -32,9 +32,9 @@ P = struct();                           % all parameters are collected in P, ste
 %% 1. IMPORT AND VIEW THE GEOMETRY  (check: is everything imported correctly? note the face numbers)
 % STEP / IGES / STL files; relative paths start in the toolbox folder (cad/...). Any number of parts.
 % Where parts overlap, the FIRST part owns the overlap. Face numbers depend on this order.
-P.Geometry.Files = {'cad\Design4\outframe.STEP'...
-                    'cad\Design4\design.STEP'...
-                    'cad\Design4\holder.STEP'}; % part 1: central holder (carries the sensor)   % part 2: design frame (the part that can be redesigned) };        % part 3: outer fixed frame
+P.Geometry.Files = {'cad\Design5\outframe.STEP'...
+                    'cad\Design5\design.STEP'...
+                    'cad\Design5\holder.STEP'}; % part 1: central holder (carries the sensor)   % part 2: design frame (the part that can be redesigned) };        % part 3: outer fixed frame
 P.Geometry.Names = {'FixedFrame', 'Design', 'Holder'};
 P.Geometry.Scale = 1;   
 P.Geometry.Rotate = [0 1 0 0];                              % file units -> meters (STEP is already meters; STL in mm: 1e-3)
@@ -84,7 +84,7 @@ P.BC.LoadPoint    = [0 0 5e-3];                % [x y z] where the harmonic forc
 P.BC.LoadDirection = [0 0 1];                   % force direction (z = vertical)
 P.BC.LoadAmplitude = 1;                       % force amplitude [N]
 P.BC.OutPoints     = [0 0 5e-3; ...             % response points [m], one per row (output 1, 2, ...)
-                      0 5.76e-3 4e-3];
+                      3e-3 4.76e-3 4e-3];
 P.BC.ExtraMass     = (3*10^-3);                     % lumped extra mass, e.g. a sensor [kg] (0 = none)
 P.BC.ExtraMassBox  = [-10.25e-3 10.25e-3 -8e-3 8e-3 -Inf Inf];   % where it sits [xmin xmax ymin ymax zmin zmax], rotated frame (z up)
 
@@ -98,7 +98,7 @@ plot_bc(geom, bc);
 % The mesh follows the CAD surfaces and is independent of the bricks.
 % Keep Hmax <= about 0.7 x the brick edge (printed in step 2), otherwise step 6 warns about bricks
 % that contain no element and cannot be switched.
-P.Mesh.Hmax   = 0.85e-3;             % target element size [m]
+P.Mesh.Hmax   = 0.9e-3;             % target element size [m]
 P.Mesh.Order  = 'linear';           % 'linear' = TET4 (fast, ~18 % too stiff) | 'quadratic' = TET10 (accurate, slower)
 P.Mesh.Refine = {};                 % local refinement, e.g. {[1 2 3 4], 1e-3} = finer mesh at faces 1-4
 
