@@ -161,6 +161,7 @@ end
 % RAM: every parallel worker holds its own model, about 2.2 GB each (TET4, Hmax 1.5 mm, 60 modes), plus about 2.5 GB for this
 % MATLAB session. Rule of thumb: NumWorkers = floor((RAM_GB - 5) / 2.2)  ->  16 GB: 4 at most, 3 to be safe;  32 GB: 8 at most.
 NumWorkers = 4;                                  % 0 = no pool (serial, about 14 s per analysis)
+MaxEvals   = 90;                                 % total analyses of the search (about 25-30 per variable is typical)
 Resume     = false;                              % true = continue the run saved in the checkpoint file (after a crash or Ctrl+C)
 checkpoint = fullfile(idt_root(), 'results', ['Sizing_' RunName '_checkpoint.mat']);
 
@@ -173,7 +174,7 @@ if useP
     end
 end
 opts = optimoptions('surrogateopt', ...
-    'MaxFunctionEvaluations', 90, ...            % total analyses (about 25-30 per variable is typical)
+    'MaxFunctionEvaluations', MaxEvals, ...      % total analyses (set above)
     'InitialPoints', x0, ...                     % start from today's design
     'UseParallel', useP, ...                     % one design per worker
     'CheckpointFile', checkpoint, ...            % progress is saved after every analysis

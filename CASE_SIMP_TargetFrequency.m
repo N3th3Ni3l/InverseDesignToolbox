@@ -24,7 +24,13 @@ P = idt_load_params(ProblemName);
 
 % You may change single parameters for the optimization run. IMPORTANT: SIMP with the default 'sqp'
 % solver is slow above about 1000 design bricks, so use big bricks (Density 30 = 402 bricks):
-P.Design.Density = 30;             % bigger bricks = fewer variables (keep Hmax <= 0.7 x brick edge)
+% (one line each, so a run_batch queue can set them; [] = keep the problem file's value)
+Density = 30;                      % brick size: 0 = coarse ... 100 = finest (P.Design.Density); bigger bricks = fewer variables
+Layers  = [];                      % hard brick counts per axis [nx ny nz], 0 = follow Density, e.g. [0 0 2] (P.Design.Layers)
+Hmax    = [];                      % [m] mesh element size (P.Mesh.Hmax): keep it <= ~0.7 x the smallest brick edge
+if ~isempty(Density), P.Design.Density = Density; end
+if ~isempty(Layers),  P.Design.Layers  = Layers;  end
+if ~isempty(Hmax),    P.Mesh.Hmax      = Hmax;    end
 % P.Analysis.Transmissibility = false;
 
 model = idt_build_model(P);                  % geometry + bricks + BC + mesh + element matrices
@@ -46,10 +52,10 @@ H.MoveLimit    = 0.3;              % max density change per stage (trust region)
 H.Algorithm    = 'sqp';            % fmincon algorithm: 'sqp' | 'interior-point' | 'active-set'
 H.Thresholds   = [0.1 0.2 0.3 0.4 0.5 0.6 0.7 0.8 0.9];   % cutoffs tried when making solid bricks
 % PRINTABILITY: every candidate layout is cleaned (no checkerboards / islands / thin features) and the answer polished.
-H.Clean        = struct('MinWidth', 2, ...        % smallest feature width in bricks
-                        'CloseGaps', 2, ...       % one-brick gaps and holes are filled
-                        'Overhang', false, ...    % true = remove bricks without support below (print bottom-up)
-                        'KeepOnly', 'loadpath');  % keep only groups joining supports and load ('attached' | 'all')
+%   MinWidth  smallest feature width in bricks        CloseGaps  gaps and holes up to CloseGaps-1 bricks are filled
+%   Overhang  true = remove bricks without support below (print bottom-up)
+%   KeepOnly  'loadpath' = keep only groups joining supports and load ('attached' | 'all')
+H.Clean        = struct('MinWidth', 2, 'CloseGaps', 2, 'Overhang', false, 'KeepOnly', 'loadpath');
 H.Polish       = struct('MaxSteps', 12, 'Tol', 0.5);   % brick-by-brick fine tuning with the real analysis; [] = off
 H.LivePlot     = true;             % convergence figure while running
 

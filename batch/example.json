@@ -26,7 +26,10 @@
       "enabled": false,
       "set": [
         { "name": "NumWorkers",    "value": 3 },
-        { "name": "H.Generations", "value": 40 }
+        { "name": "H.Generations", "value": 40 },
+        { "name": "Density",       "value": 40 },
+        { "name": "Layers",        "value": "[0 0 2]" },
+        { "name": "Hmax",          "value": 1.2e-3 }
       ]
     }
   ]

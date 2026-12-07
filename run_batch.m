@@ -124,7 +124,7 @@ function code = apply_setting(code, name, value, k, script)
     else
         v = char(value);                                                  % a string is MATLAB code, written as it is
     end
-    pat = ['^[ \t]*' regexptranslate('escape', name) '[ \t]*=[ \t]*(.*?);[ \t]*(%[^\n]*)?$'];
+    pat = ['^[ \t]*' regexptranslate('escape', name) '[ \t]*=[ \t]*(.*?);[ \t\r]*(%[^\n]*)?$'];   % \r: Windows line ends
     tok = regexp(code, pat, 'tokenExtents', 'once', 'lineanchors', 'dotexceptnewline');
     assert(~isempty(tok), 'run_batch:SettingNotFound', ...
         'Job %d (%s): no one-line setting "%s = ...;" found in the script (check the spelling; settings continued with ... cannot be changed).', ...

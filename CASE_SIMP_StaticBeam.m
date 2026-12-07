@@ -15,8 +15,13 @@ addpath(genpath(fileparts(mfilename('fullpath'))));
 ProblemName = 'CantileverBeam';
 P = idt_load_params(ProblemName);
 
-% Changes for the optimization run: a coarser, linear mesh makes every analysis fast.
-P.Mesh.Hmax  = 3.0e-3;
+% Changes for the optimization run (one line each, so a run_batch queue can set them; [] = keep the problem file's value):
+Density = [];                        % brick size: 0 = coarse ... 100 = finest (P.Design.Density)
+Layers  = [];                        % hard brick counts per axis [nx ny nz], 0 = follow Density (P.Design.Layers)
+Hmax    = 3.0e-3;                    % [m] coarser, linear mesh: every analysis is fast (keep <= ~0.7 x the smallest brick edge)
+if ~isempty(Density), P.Design.Density = Density; end
+if ~isempty(Layers),  P.Design.Layers  = Layers;  end
+if ~isempty(Hmax),    P.Mesh.Hmax      = Hmax;    end
 P.Mesh.Order = 'linear';
 
 model = idt_build_model(P);

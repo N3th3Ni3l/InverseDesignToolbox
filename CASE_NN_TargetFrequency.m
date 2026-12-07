@@ -22,9 +22,14 @@ addpath(genpath(fileparts(mfilename('fullpath'))));
 ProblemName = 'Design3';
 P = idt_load_params(ProblemName);
 
-% Changes for the optimization run (the same brick size as CASE_GA_Isolator.m, so the two results are comparable):
-P.Design.Density = 30;                       % bigger bricks = fewer variables (402 bricks)
-P.Analysis.Transmissibility = false;         % not needed for the search: every analysis is faster
+% Changes for the optimization run (one line each, so a run_batch queue can set them; [] = keep the problem file's value):
+Density = 30;                                % brick size: 0 = coarse ... 100 = finest (P.Design.Density); 30 = 402 bricks on Design3
+Layers  = [];                                % hard brick counts per axis [nx ny nz], 0 = follow Density, e.g. [0 0 2] (P.Design.Layers)
+Hmax    = [];                                % [m] mesh element size (P.Mesh.Hmax): keep it <= ~0.7 x the smallest brick edge
+if ~isempty(Density), P.Design.Density = Density; end
+if ~isempty(Layers),  P.Design.Layers  = Layers;  end
+if ~isempty(Hmax),    P.Mesh.Hmax      = Hmax;    end
+P.Analysis.Transmissibility = false;        % not needed for the search: every analysis is faster
 P.Analysis.NModes = 6;                       % only f1 (and f2 for the report) are used: fewer modes = less memory per worker
 
 model = idt_build_model(P);
@@ -50,17 +55,25 @@ H.Passes       = 2;                % search + verify passes per round; the netwo
 H.VerifiedWeight = 5;              % verified layouts count this much when retraining
 H.Seed         = 1;                % random seed
 % PRINTABILITY: every layout is cleaned (no checkerboards / islands / thin features) and the answer is polished.
-H.Clean        = struct('MinWidth', 2, ...        % smallest feature width in bricks
-                        'CloseGaps', 2, ...       % one-brick gaps and holes are filled
-                        'Overhang', false, ...    % true = remove bricks without support below (print bottom-up)
-                        'KeepOnly', 'loadpath');  % keep only groups joining supports and load ('attached' | 'all')
+%   MinWidth  smallest feature width in bricks        CloseGaps  gaps and holes up to CloseGaps-1 bricks are filled
+%   Overhang  true = remove bricks without support below (print bottom-up)
+%   KeepOnly  'loadpath' = keep only groups joining supports and load ('attached' | 'all')
+H.Clean        = struct('MinWidth', 2, 'CloseGaps', 2, 'Overhang', false, 'KeepOnly', 'loadpath');
 H.Polish       = struct('MaxSteps', 12, 'Tol', 0.5);  % brick-by-brick fine tuning with the real analysis; [] = off (overnight: 6 -> 12)
 
 
 %% 3. OPTIMIZE  (training data -> network -> ga on the network -> verification, repeated)
 % TOWER (16 GB RAM): 2 workers. The default pool (4 workers) ran the tower out of memory on Nov 19. The dataset and
 % polish steps reuse this pool instead of opening their own.
-delete(gcp('nocreate')); parpool('Processes', 2, 'IdleTimeout', Inf);
+NumWorkers = 2;                              % parallel workers (each holds a copy of the model); 0 = serial
+if NumWorkers > 0 && H.UseParallel && license('test', 'Distrib_Computing_Toolbox') && ~isempty(ver('parallel'))
+    pool = gcp('nocreate');
+    if isempty(pool) || pool.NumWorkers ~= NumWorkers
+        delete(pool);  parpool('Processes', NumWorkers, 'IdleTimeout', Inf);
+    end
+else
+    H.UseParallel = false;
+end
 out = nn_optimize(model, H);
 met = out.met;
 

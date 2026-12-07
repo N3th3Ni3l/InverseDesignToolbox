@@ -27,11 +27,17 @@ P = idt_load_params(ProblemName);
 P = idt_fill_defaults(P, idt_default_params());     % older problem files may miss newer fields
 
 % Geometry, materials, damping (P.Analysis.Zeta or material loss factors), mesh and brick grid come from the problem file.
-% Override them here only on purpose, for example:
-%   P.Design.Density = 30;                   % bigger bricks = fewer variables
-%   P.Design.Layers  = [0 0 2];              % hard brick counts per axis [nx ny nz] (0 = follow Density)
-%   P.Analysis.Zeta  = 0.05;                 % modal damping ratio: use the MEASURED value of your material. Resonance peaks are
-%                                            % about 1/(2 Zeta) high: 0.05 -> 10x, 0.17 -> 3x (see docs/09_isolator.md)
+% Override them here only on purpose ([] = keep the problem file's value; one line each, so a run_batch queue can set them):
+Density = [];                                % brick size: 0 = coarse ... 100 = finest (P.Design.Density); bigger bricks = fewer variables
+Layers  = [];                                % hard brick counts per axis [nx ny nz], 0 = follow Density, e.g. [0 0 2] (P.Design.Layers)
+Hmax    = [];                                % [m] mesh element size (P.Mesh.Hmax). Smaller bricks need a finer mesh: keep it <= ~0.7 x
+                                             %     the smallest brick edge (step 3 prints the check)
+Zeta    = [];                                % modal damping ratio (P.Analysis.Zeta): use the MEASURED value of your material. Resonance
+                                             %     peaks are about 1/(2 Zeta) high: 0.05 -> 10x, 0.17 -> 3x (see docs/09_isolator.md)
+if ~isempty(Density), P.Design.Density = Density; end
+if ~isempty(Layers),  P.Design.Layers  = Layers;  end
+if ~isempty(Hmax),    P.Mesh.Hmax      = Hmax;    end
+if ~isempty(Zeta),    P.Analysis.Zeta  = Zeta;    end
 P.Analysis.Transmissibility = true;          % REQUIRED for this goal (also switched on automatically)
 
 % Make ALL design material switchable. Grid cells at the outline of a design part that are mostly empty (MinFill) or that
