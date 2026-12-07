@@ -5,6 +5,76 @@ Newest entries at the top. Dates are YYYY-MM-DD.
 
 ---
 
+## 2026-12-01 - GA isolator: no hinge / sliver mechanisms, works with any problem input (commit `9e6e70d`)
+
+### Why
+A check of `CASE_GA_Isolator.m` on `Design3` (2 design parts, 27 x 27 x 1 bricks of 3.33 mm) found that
+**13 of 23** random layouts that passed the printability clean-up were mechanisms (f1 = 0 Hz). The cause was not the
+clean-up itself (only 1 of 13 came from its safety revert):
+- Grid cells at the outline of a design part that are less than `MinFill` (0.5) design material or overlap another part at
+  all (`MaxOverlap` 0) are **not bricks**, and their design material stays solid in every layout (`core/create_bricks.m`).
+  For Design3 that was 82 cells, 5,647 elements (about 7 % of the design material).
+- When the bricks around such a sliver are removed it touches the rest only along an edge. The solver joined elements that
+  share **any node**, so the sliver counted as attached and vibrated as a hinge: f1 = 0, cost 50, half of every population wasted.
+- Slivers with a thin neck instead of an edge were not rejected: they add local low modes (the 20 modes of the overnight
+  settings reached only 226-437 Hz on random layouts, modal coverage 0.45-0.87) and `met.f1` can be a sliver flapping.
+
+Also, the case overrode the problem file: `Zeta = 0.05` replaced the measured 0.17, and a fixed `NModes` cannot fit every part.
+
+### What changed
+- `core/solve_frf.m`: elements count as connected only through a **shared triangular face** (new local function
+  `face_components`, TET4 and TET10). Pieces hanging on by an edge or a corner are dropped like floating pieces
+  (`res.DroppedElems`) instead of becoming mechanisms. **This is a change to the validated engine** (see `AGENTS.md`): it
+  affects every harmonic analysis, not only the GA. `core/solve_static.m` still joins elements by shared nodes.
+- `optimizers/genetic/genetic_optimize.m`:
+  - a layout that `idt_clean_bricks` had to return uncleaned (`rep.Reverted`) costs 50 like an invalid design;
+  - loose material adds `1 + Dropped / NumElems` to the cost (`loose_penalty`), so any layout without loose material beats one
+    with it unless the goal differs by more than 1 (a factor 10 in peak T);
+  - a warning if even the best layout could not be cleaned.
+- `functions/design/idt_polish_bricks.m`: candidates the clean-up returned uncleaned are dropped; a candidate with loose
+  material is never accepted. (Polish is also used by SIMP and the neural network.)
+- New `functions/analysis/idt_auto_nmodes.m`: analyses a few random cleaned layouts and raises `NModes` until every one reaches
+  1.5 x modal coverage (`MaxModes` 150). Layouts, not the full part, because removing bricks lowers every mode.
+- `CASE_GA_Isolator.m` no longer contains settings of one problem:
+  - brick density / layers, damping and mesh come from the problem file (overrides are commented examples only);
+  - `SwitchAllDesignMaterial = true` sets `MinFill = 0.1` and `MaxOverlap = 1`, so (almost) all design material is switchable;
+    elements of the other parts inside a brick always stay solid;
+  - the sweep follows the goal (from the lowest of `Pass`/`Band` to `Band(2)`), and `FreqStep` is at most `Zeta x f` so a
+    resonance cannot hide between two sweep points;
+  - `FieldRadius = []` = 2 brick edges (any brick size); `NModes` sized by `idt_auto_nmodes` in a new step 3;
+  - `NumWorkers` setting (default 2; the pool is restarted only if its size differs); a clear early error for a problem
+    without design bricks; the report says "loose elements" (want 0);
+  - run size 40 x 40 generations, stall 10, polish 8 steps.
+
+### Tested (this machine)
+Same 30 random layouts of Design3 (seed 3), after the clean-up with `MinWidth`/`CloseGaps` 3:
+
+| | mechanisms (f1 = 0) | layouts with loose material | permanent design elements | s / analysis |
+|---|---|---|---|---|
+| node-connected solver, `MinFill 0.5`, `MaxOverlap 0` | 13 of 23 | - | 5,647 | ~5 |
+| face-connected solver, same bricks | 0 of 22 | 17 of 22 | 5,647 | 5.2 |
+| face-connected solver, `MinFill 0.1`, `MaxOverlap 1` | 0 of 20 | 4 of 20 | 108 | 4.8 |
+
+Short runs of the whole case (10 layouts x 2 generations, figures, STL, save; test files deleted afterwards):
+
+| problem | bricks | modes (auto) | result |
+|---|---|---|---|
+| Design3, polish 1 step | 640 (27 x 27 x 1) | 28 -> 71 | OK, 0 loose elements |
+| Design3, `Layers = [0 0 2]` | 1280 (27 x 27 x 2) | 28 -> 75 | OK, 0 loose elements |
+| VibrationIsolator (1 part) | 2496 (32 x 32 x 3) | 8 -> 13 | OK, 0 loose elements |
+| shapeDesign as a 3-part brick design | 704 | 48 | OK, 0 loose elements |
+| shapeDesign as saved (`Type 'none'`) | 0 | - | stopped: "no design bricks" |
+
+The last run was made before the early check in step 3 existed (it stopped in `genetic_optimize` after the mode check);
+the new early error message itself was not run. Peak T values from 2 generations mean nothing and are not listed.
+
+### Status
+- Not done: a full-length run with these changes; the neural-network and SIMP cases with the new solver.
+- `functions/analysis/idt_auto_nmodes.m` has `Author: InverseDesignToolbox` in its header instead of the house style
+  `Author: Dr. Osman Sayginer (InverseDesignToolbox)`.
+
+---
+
 ## 2026-11-30 - New sizing optimization: arm widths and lengths (`CASE_Sizing_Isolator.m`)
 
 ### Why
