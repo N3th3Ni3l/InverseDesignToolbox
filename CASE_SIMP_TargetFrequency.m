@@ -20,6 +20,7 @@ addpath(genpath(fileparts(mfilename('fullpath'))));
 
 %% 1. LOAD THE PROBLEM  (the parameters saved by SIM_HarmonicMotion.m)
 ProblemName = 'VibrationIsolator';
+RunTag      = '';                    % added to the result file names, e.g. '_3layer', so queued runs of one problem do not overwrite each other
 P = idt_load_params(ProblemName);
 
 % You may change single parameters for the optimization run. IMPORTANT: SIMP with the default 'sqp'
@@ -86,9 +87,9 @@ idt_plot_brick_selection(model.Geom, model.Bricks, post.M);              % the l
 idt_plot_analysis(model, post.X, post.res, 'Design', true);              % response, modes, transmissibility
 
 %% 7. MANUFACTURABLE SHAPE: preview and STL file  (the part you print; checked for a closed surface)
-stl = idt_export_stl(model, post.X, ['simp_design_' ProblemName]);       % results/simp_design_<ProblemName>.stl, in mm
+stl = idt_export_stl(model, post.X, ['simp_design_' ProblemName RunTag]);       % results/simp_design_<ProblemName>.stl, in mm
 
 %% 8. SAVE
 if ~isfolder(fullfile(idt_root(), 'results')), mkdir(fullfile(idt_root(), 'results')); end
-save(fullfile(idt_root(), 'results', ['SIMP_' ProblemName '.mat']), 'post', 'out', 'H', 'P');
-fprintf('Saved results/SIMP_%s.mat\n', ProblemName);
+save(fullfile(idt_root(), 'results', ['SIMP_' ProblemName RunTag '.mat']), 'post', 'out', 'H', 'P');
+fprintf('Saved results/SIMP_%s.mat\n', [ProblemName RunTag]);

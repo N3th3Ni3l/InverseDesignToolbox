@@ -20,6 +20,7 @@ addpath(genpath(fileparts(mfilename('fullpath'))));
 
 %% 1. LOAD THE PROBLEM  (the parameters saved by SIM_HarmonicMotion.m)
 ProblemName = 'Design3';
+RunTag      = '';                    % added to the result file names, e.g. '_3layer', so queued runs of one problem do not overwrite each other
 P = idt_load_params(ProblemName);
 
 % Changes for the optimization run (one line each, so a run_batch queue can set them; [] = keep the problem file's value):
@@ -94,12 +95,12 @@ idt_plot_brick_selection(model.Geom, model.Bricks, out.M);       % the layout as
 idt_plot_analysis(model, out.X, out.res, 'Design', true, 'Transmissibility', false);   % response, modes
 
 %% 6. MANUFACTURABLE SHAPE: preview and STL file  (the part you print; checked for a closed surface)
-stl = idt_export_stl(model, out.X, ['nn_design_' ProblemName '_' H.Network]);   % results/nn_design_<ProblemName>_<cnn|mlp>.stl, in mm
+stl = idt_export_stl(model, out.X, ['nn_design_' ProblemName RunTag '_' H.Network]);   % results/nn_design_<ProblemName>_<cnn|mlp>.stl, in mm
 
 %% 7. SAVE  (out.D keeps all analysed layouts: they can train other networks)
 if ~isfolder(fullfile(idt_root(), 'results')), mkdir(fullfile(idt_root(), 'results')); end
-save(fullfile(idt_root(), 'results', ['NN_' ProblemName '_' H.Network '.mat']), 'out', 'H', 'P');
-fprintf('Saved results/NN_%s_%s.mat\n', ProblemName, H.Network);
+save(fullfile(idt_root(), 'results', ['NN_' ProblemName RunTag '_' H.Network '.mat']), 'out', 'H', 'P');
+fprintf('Saved results/NN_%s_%s.mat\n', [ProblemName RunTag], H.Network);
 
 function o = ternary(c, a, b)
     if c, o = a; else, o = b; end

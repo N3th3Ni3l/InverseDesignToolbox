@@ -1,0 +1,72 @@
+{
+  "stopOnError": false,
+  "jobs": [
+    {
+      "label": "GA2layer",
+      "script": "CASE_GA_Isolator",
+      "set": [
+        { "name": "ProblemName",      "value": "'design5'" },
+        { "name": "RunTag",           "value": "'_GA2layer'" },
+        { "name": "NumWorkers",       "value": 3 },
+        { "name": "H.Generations",    "value": 40 },
+        { "name": "H.MutationRate",   "value": 0.01 },
+        { "name": "H.PopSize",        "value": 60 },
+        { "name": "H.Isolation.Band", "value": "[80 500]" },
+        { "name": "H.Isolation.Pass", "value": "[2 20]" },
+        { "name": "Density",          "value": 40 },
+        { "name": "Layers",           "value": "[0 0 2]" },
+        { "name": "Hmax",             "value": 1e-3 },
+        { "name": "H.Clean",          "value": "struct('MinWidth', 2, 'CloseGaps', 3, 'Overhang', true, 'KeepOnly', 'loadpath')" }
+      ]
+    },
+    {
+      "label": "GA3layer",
+      "script": "CASE_GA_Isolator",
+      "set": [
+        { "name": "ProblemName",      "value": "'design5'" },
+        { "name": "RunTag",           "value": "'_GA3layer'" },
+        { "name": "NumWorkers",       "value": 3 },
+        { "name": "H.Generations",    "value": 50 },
+        { "name": "H.MutationRate",   "value": 0.01 },
+        { "name": "H.PopSize",        "value": 60 },
+        { "name": "H.Isolation.Band", "value": "[80 500]" },
+        { "name": "H.Isolation.Pass", "value": "[2 20]" },
+        { "name": "Density",          "value": 40 },
+        { "name": "Layers",           "value": "[0 0 3]" },
+        { "name": "Hmax",             "value": 1e-3 },
+        { "name": "H.Clean",          "value": "struct('MinWidth', 2, 'CloseGaps', 3, 'Overhang', true, 'KeepOnly', 'loadpath')" }
+      ]
+    },
+    {
+      "label": "NN2layer",
+      "script": "CASE_NN_TargetFrequency",
+      "set": [
+        { "name": "ProblemName",   "value": "'design5'" },
+        { "name": "RunTag",        "value": "'_NN2layer'" },
+        { "name": "NumWorkers",    "value": 3 },
+        { "name": "Density",       "value": 60 },
+        { "name": "Layers",        "value": "[0 0 2]" },
+        { "name": "Hmax",          "value": 1e-3 },
+        { "name": "H.TargetF1",    "value": 55 },
+        { "name": "H.FieldRadius", "value": 3.5e-3 },
+        { "name": "H.MaxEpochs",   "value": 400 },
+        { "name": "H.PopSize",     "value": 250 },
+        { "name": "H.MiniBatch",   "value": 32 },
+        { "name": "H.Clean",       "value": "struct('MinWidth', 2, 'CloseGaps', 3, 'Overhang', true, 'KeepOnly', 'loadpath')" }
+      ]
+    },
+    {
+      "label": "SIMP2layer",
+      "script": "CASE_SIMP_TargetFrequency",
+      "set": [
+        { "name": "ProblemName", "value": "'design5'" },
+        { "name": "RunTag",      "value": "'_SIMP2layer'" },
+        { "name": "Density",     "value": 40 },
+        { "name": "Layers",      "value": "[0 0 2]" },
+        { "name": "Hmax",        "value": 1e-3 },
+        { "name": "H.TargetF1",  "value": 55 },
+        { "name": "H.Clean",     "value": "struct('MinWidth', 2, 'CloseGaps', 3, 'Overhang', true, 'KeepOnly', 'loadpath')" }
+      ]
+    }
+  ]
+}

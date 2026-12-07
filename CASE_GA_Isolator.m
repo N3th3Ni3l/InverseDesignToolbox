@@ -23,6 +23,7 @@ addpath(genpath(fileparts(mfilename('fullpath'))));
 
 %% 1. LOAD THE PROBLEM  (the parameters saved by SIM_HarmonicMotion.m: any parts, any number of design parts, any brick grid)
 ProblemName = 'origDesign';
+RunTag      = '';                    % added to the result file names, e.g. '_3layer', so queued runs of one problem do not overwrite each other
 P = idt_load_params(ProblemName);
 P = idt_fill_defaults(P, idt_default_params());     % older problem files may miss newer fields
 
@@ -139,12 +140,12 @@ idt_plot_isolation(res, I, sprintf('zeta %.2f, ', P.Analysis.Zeta));            
 idt_plot_analysis(model, out.X, res, 'Design', false, 'Transmissibility', false);   % force response, modes
 
 %% 7. MANUFACTURABLE SHAPE: preview and STL file  (the part you print; checked for a closed surface)
-stl = idt_export_stl(model, out.X, ['isolator_design_' ProblemName]);    % results/isolator_design_<ProblemName>.stl, in mm
+stl = idt_export_stl(model, out.X, ['isolator_design_' ProblemName RunTag]);    % results/isolator_design_<ProblemName>.stl, in mm
 
 %% 8. SAVE
 if ~isfolder(fullfile(idt_root(), 'results')), mkdir(fullfile(idt_root(), 'results')); end
-save(fullfile(idt_root(), 'results', ['ISO_' ProblemName '.mat']), 'out', 'H', 'P');
-fprintf('Saved results/ISO_%s.mat\n', ProblemName);
+save(fullfile(idt_root(), 'results', ['ISO_' ProblemName RunTag '.mat']), 'out', 'H', 'P');
+fprintf('Saved results/ISO_%s.mat\n', [ProblemName RunTag]);
 
 function s = ternary(c, a, b)
     if c, s = a; else, s = b; end
